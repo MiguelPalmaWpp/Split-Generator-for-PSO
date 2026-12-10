@@ -917,14 +917,15 @@ build_var_key <- function(main_data, vof_analytical_names) {
   dv <- main_data %>%
     dplyr::select(VariableName, dplyr::any_of("Product")) %>%
     dplyr::distinct()
+  vof_keys <- tolower(trimws(as.character(vof_analytical_names)))
   dv$var_key_v1 <- paste0(dv$VariableName, "_Total_Total_Total")
-  cov_v1 <- mean(dv$var_key_v1 %in% vof_analytical_names)
+  cov_v1 <- mean(tolower(dv$var_key_v1) %in% vof_keys)
 
   use_product <- FALSE
-  if ("Product" %in% names(dv) && dplyr::n_distinct(dv$Product) > 1) {
+  if ("Product" %in% names(dv)) {
     dv$var_key_v2 <- paste0(dv$VariableName, "_", dv$Product,
                             "_Total_Total_Total")
-    cov_v2      <- mean(dv$var_key_v2 %in% vof_analytical_names)
+    cov_v2      <- mean(tolower(dv$var_key_v2) %in% vof_keys)
     use_product <- cov_v2 > cov_v1 + 0.1
   }
 
@@ -932,7 +933,7 @@ build_var_key <- function(main_data, vof_analytical_names) {
     type        = if (use_product) "with_product" else "standard",
     key_col     = if (use_product) "var_key_v2" else "var_key_v1",
     coverage    = if (use_product)
-      mean(dv$var_key_v2 %in% vof_analytical_names) else cov_v1,
+      cov_v2 else cov_v1,
     distinct_df = dv
   )
 }
@@ -1397,21 +1398,21 @@ filter_to_analytical_varkey_combinations <- function(d, cfg, schema_metadata) {
   ]
   if (!nrow(lookup)) return(d)
 
-  normalize_key <- function(df) {
-    parts <- list()
-    if (use_metric_base) {
-      parts <- c(parts, list(metric_base_name(df$VariableName)))
+  # Total in an Analytical suffix aggregates a dimension; it is not a
+  # literal RAE category. Match complete lookup rows to preserve combinations.
+  keep <- rep(FALSE, nrow(d))
+  source_base <- if (use_metric_base) metric_base_name(d$VariableName) else NULL
+  lookup_base <- if (use_metric_base) metric_base_name(lookup$VariableName) else NULL
+  for (i in seq_len(nrow(lookup))) {
+    hit <- rep(TRUE, nrow(d))
+    if (use_metric_base) hit <- hit & source_base == lookup_base[i]
+    for (col in key_cols) {
+      value <- tolower(trimws(as.character(lookup[[col]][i])))
+      if (!is.na(value) && nzchar(value) && value != "total") {
+        hit <- hit & tolower(trimws(as.character(d[[col]]))) == value
+      }
     }
-    parts <- c(parts, lapply(key_cols, function(col) {
-      tolower(trimws(as.character(df[[col]] %||% "")))
-    }))
-    do.call(
-      paste,
-      c(parts, list(sep = "\r"))
-    )
+    keep <- keep | (hit %in% TRUE)
   }
-
-  allowed <- unique(normalize_key(lookup))
-  keep <- normalize_key(as.data.frame(d)) %in% allowed
   d[keep, , drop = FALSE]
 }

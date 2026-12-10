@@ -88,6 +88,7 @@ initialize_pso_async <- function(app_root = getwd()) {
       "functions.R", "processing.R", "performance.R"
     )),
     file.path(root, "R", "contracts", "data_contracts.R"),
+    file.path(root, "R", "services", "vof_metadata.R"),
     file.path(root, "R", "services", "total_check.R"),
     file.path(root, "R", "services", "sap.R"),
     file.path(root, "R", "utils", "async_processing.R")

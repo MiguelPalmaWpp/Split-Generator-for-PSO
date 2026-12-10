@@ -40,6 +40,7 @@ source_files(c(
   "R/utils/performance.R",
   "R/utils/operation_status.R",
   "R/contracts/data_contracts.R",
+  "R/services/vof_metadata.R",
   "R/services/media_variable_index.R",
   "R/services/total_check.R",
   "R/services/splits_metadata.R",

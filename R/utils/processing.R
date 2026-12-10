@@ -494,6 +494,23 @@ filter_effective_channel_rae <- function(all_rags, cfg,
     return(fail("longitudinal", d, date_data, "Useful longitudinal filters removed every RAE row."))
   }
 
+  if (length(cfg$vof_component_rules %||% list())) {
+    filtered <- tryCatch(
+      apply_vof_component_rules(d, cfg$vof_component_rules),
+      error = identity
+    )
+    if (inherits(filtered, "error")) {
+      return(fail("vof_components", d, date_data, conditionMessage(filtered)))
+    }
+    d <- filtered
+    applied_filters <- c(applied_filters, cfg$vof_filter_summary %||% "VOF component rules")
+    stage("vof_components", d)
+    if (!nrow(d)) {
+      return(fail("vof_components", d, date_data,
+                  "VOF component filters removed every RAE row."))
+    }
+  }
+
   if (has_geo_overrides) {
     seg_ovr <- Filter(function(o) isTRUE(o$seg == 1L), segment_overrides)
     geo_exc <- if (length(seg_ovr)) {

@@ -1,5 +1,5 @@
 # Build independent Setup workflows without changing the module's input IDs.
-# Model Update is flagged for validation; Model Refresh is a placeholder.
+# Model Update and Model Refresh remain unavailable pending validation.
 build_setup_ui <- function(id) {
   ns <- NS(id)
   
@@ -130,54 +130,11 @@ build_setup_ui <- function(id) {
       ),
       nav_panel(
         "Model Update", value = "update",
-        div(class = "setup-flow",
-          div(class = "alert alert-warning alert-sm p-2 mb-3",
-            icon("flask"), " ",
-            tags$strong("In development."),
-            " Awaiting validation with representative previous results and current model files."
-          ),
-          card(class = "setup-files-card setup-files-section", fill = FALSE,
-            card_header(div(class = "card-header-between",
-              div(class = "card-header-inner", icon("clock-rotate-left", class = "icon-blue-sm"),
-                  "Previous Results"),
-              uiOutput(ns("update_status_badge")))),
-            p(class = "text-muted small", "Start from a previous Deep Dives Splits results ZIP."),
-            layout_columns(col_widths = c(6, 6),
-              mk_file_card("ZIP", "Previous Results ZIP", ".zip",
-                fileInput(ns("file_update_zip"), NULL, accept = ".zip")),
-              mk_file_card("Map", "MainVars Mapping", ".xlsx .xls",
-                fileInput(ns("file_mainvars_mapping"), NULL, accept = c(".xlsx", ".xls"))))
-          ),
-          card(class = "setup-files-card setup-files-section", fill = FALSE,
-            card_header("Current Model Files"),
-            layout_columns(col_widths = c(4, 4, 4), class = "mb-3",
-              mk_file_card("1", "RAE Datafile", ".csv .zip",
-                fileInput(ns("update_file_main"), NULL, accept = c(".csv", ".zip"))),
-              mk_file_card("2", "Analytical Dataset", ".RData",
-                fileInput(ns("update_file_analytical"), NULL, accept = ".RData")),
-              mk_file_card("3", "VOF Metadata", ".csv",
-                fileInput(ns("update_file_vof"), NULL, accept = ".csv"))),
-            layout_columns(col_widths = c(4, 4, 4),
-              mk_file_card("4", "ModelDetails", ".csv",
-                fileInput(ns("update_file_details"), NULL, accept = ".csv")),
-              mk_file_card("5", "ROIs by Channel", ".csv .xlsx",
-                fileInput(ns("update_file_rois"), NULL, accept = c(".csv", ".xlsx"))),
-              div())
-          ),
-          card(class = "setup-files-card setup-files-section", fill = FALSE,
-            card_header("Update Details"),
-            layout_columns(col_widths = c(4, 4, 4),
-              div(tags$label("Previous Update ID", class = "form-label"),
-                  textInput(ns("past_update_id"), NULL,
-                            placeholder = "Detected from ZIP and MainVars Mapping")),
-              div(tags$label("Current Update ID", class = "form-label"),
-                  textInput(ns("current_update_id"), NULL, placeholder = "e.g. Update15")),
-              div(tags$label("Current Label", class = "form-label"),
-                  textInput(ns("update_label_update"), NULL, placeholder = "e.g. 2026Q3"))),
-            uiOutput(ns("model_update_summary")),
-            uiOutput(ns("update_action_ui")),
-            uiOutput(ns("update_processing_ui"))
-          )
+        div(
+          class = "setup-workflow-placeholder",
+          icon("clock-rotate-left"),
+          tags$h2("Model Update is in development"),
+          tags$p("This workflow is being prepared and is not available yet.")
         )
       ),
       nav_panel(

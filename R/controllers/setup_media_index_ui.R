@@ -119,6 +119,9 @@ register_setup_media_index_ui <- function(ctx) {
             if ((summary$vof_rows_discarded %||% 0) > 0)
               tags$span(class = "mi-chip is-muted",
                         paste0(summary$vof_rows_discarded, " VOF excluded")),
+            if ((rv$vof_excluded_types %||% 0L) > 0L)
+              tags$span(class = "mi-chip is-muted",
+                        paste0(rv$vof_excluded_types, " non-Media excluded")),
             tags$span(class = "mi-chip is-muted",
                       paste0(summary$details_inactive_variables %||% 0, " inactive")),
             tags$span(class = "mi-key-type", paste0("Key: ", summary$var_key_type))),

@@ -3143,7 +3143,7 @@
       "checksum": "1377a1b264ca03fb1d2ebf16ae3a272c"
     },
     "global.R": {
-      "checksum": "b306dafd533c567519f567e6899ce89f"
+      "checksum": "165d154fd979b9d9329de6f4b6517247"
     },
     "LICENSE": {
       "checksum": "44283b8f5c9c16e846b09207fd1f411c"
@@ -3161,7 +3161,7 @@
       "checksum": "38c585fb36f6ef4a13868406af8d05ae"
     },
     "R/controllers/channels_audit.R": {
-      "checksum": "7cab15df3e9efa179161aaa99a1d4d1c"
+      "checksum": "01d5b955e139e638b8cd733c4a0cc860"
     },
     "R/controllers/channels_breaks.R": {
       "checksum": "083ec22477b273cce75003e5b50485e0"
@@ -3221,13 +3221,13 @@
       "checksum": "80711265ef47cb4e9f239911b0a7756f"
     },
     "R/controllers/setup_contracts.R": {
-      "checksum": "e668f71966769cea84bbf582d0cf6df8"
+      "checksum": "10227703821ae6df342f24bf402ca751"
     },
     "R/controllers/setup_file_intake.R": {
-      "checksum": "62c7713c9f38ee9c11d11ad5d34c12fd"
+      "checksum": "78cd0973445eb39dd345cd15545472fd"
     },
     "R/controllers/setup_media_index_ui.R": {
-      "checksum": "b1bda311cc5e8d58c971299b1412075c"
+      "checksum": "59025bc2e6604480871da4dc3e0a4e47"
     },
     "R/controllers/setup_model_update.R": {
       "checksum": "d9e96c96c25cd0b6c00df53ad7a26ef8"
@@ -3239,7 +3239,7 @@
       "checksum": "50d515cb31b25441ea920c1787bab526"
     },
     "R/mod_channels.R": {
-      "checksum": "7d7a7ceb93c21d19239452a2cfc9976b"
+      "checksum": "1eff7694ae13fba5217271a0fa1f882b"
     },
     "R/mod_export.R": {
       "checksum": "05ff4aa4a443403926d117abd5e30171"
@@ -3269,13 +3269,13 @@
       "checksum": "4ba1788d2394b05262dc84c8364a8af2"
     },
     "R/services/media_variable_index.R": {
-      "checksum": "419f234c2cf22f0fd124a7db44e19e03"
+      "checksum": "c7342f8401ef2deeafc8592ed4779db0"
     },
     "R/services/model_update_zip.R": {
       "checksum": "5cd69c549df8f3ee2d40d9315688f7c0"
     },
     "R/services/README.md": {
-      "checksum": "2c7c412a97df326532589205ff422290"
+      "checksum": "efa107d90e03d52b224c2d2f3fc45fe8"
     },
     "R/services/sap.R": {
       "checksum": "7dda34ac8a1d556ecbbaf2ee2601ff14"
@@ -3286,8 +3286,11 @@
     "R/services/total_check.R": {
       "checksum": "82d9243f76397ff724d4b6b34448f4c1"
     },
+    "R/services/vof_metadata.R": {
+      "checksum": "24c12d0dd1719f44a3619ad1e81967cd"
+    },
     "R/utils/async_processing.R": {
-      "checksum": "bb30f3eaeab773d986728543e3291976"
+      "checksum": "fb15c85cbea0eca46fcc0d4b45a48241"
     },
     "R/utils/functions.R": {
       "checksum": "c6b102ce1bf0df3a925a4ae548b9fa7f"
@@ -3299,7 +3302,7 @@
       "checksum": "7f5430e3618ecc7e4c02c901a995e158"
     },
     "R/utils/processing.R": {
-      "checksum": "3951292d6bb164c7f3bdc175566300b2"
+      "checksum": "f00a9cfb7d66a400ab05366f94243f1d"
     },
     "R/utils/README.md": {
       "checksum": "8c7ddec117ea97a54bfe8903f2ceab29"

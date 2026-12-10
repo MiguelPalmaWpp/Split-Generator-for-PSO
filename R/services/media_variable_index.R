@@ -10,6 +10,9 @@ build_media_index <- function(main_data, analytical, vof_df, model_details,
   main_data <- clean_data_columns(main_data)
   analytical <- clean_data_columns(analytical)
   vof_df <- clean_data_columns(vof_df)
+  vof_checked <- prepare_vof_metadata(vof_df, cross_cols)
+  vof_df <- vof_checked$data
+  modern_vof <- vof_checked$modern
   model_details <- clean_data_columns(model_details)
   channels_rois <- clean_data_columns(channels_rois)
 
@@ -63,7 +66,7 @@ build_media_index <- function(main_data, analytical, vof_df, model_details,
     stop("VOF missing columns: ", paste(miss_vof, collapse = ", "))
 
   has_geo <- any(c("Geography", "Geographies") %in% names(vof_df))
-  if (!has_geo) stop("VOF missing Geography (or Geographies) column.")
+  if (!has_geo && !modern_vof) stop("VOF missing Geography (or Geographies) column.")
 
   vof_df <- vof_df %>%
     dplyr::mutate(
@@ -499,6 +502,9 @@ build_media_index <- function(main_data, analytical, vof_df, model_details,
         d <- d[!grepl(g, d$Geography, ignore.case = TRUE), , drop = FALSE]
       }
     }
+    if (length(cfg$vof_component_rules %||% list())) {
+      d <- apply_vof_component_rules(d, cfg$vof_component_rules)
+    }
     d[, setdiff(names(d), c(".__vn_key", ".__period")), drop = FALSE]
   }
 
@@ -722,7 +728,7 @@ build_media_index <- function(main_data, analytical, vof_df, model_details,
     } else {
       character(0)
     }
-    segment_overrides <- if (!is.null(geo_col_vof) && length(an_geos) > 0) {
+    segment_overrides <- if (!modern_vof && !is.null(geo_col_vof) && length(an_geos) > 0) {
       geo_strs <- geo_values_raw
       geo_strs <- geo_strs[!is.na(geo_strs) & nzchar(trimws(geo_strs))]
       if (length(geo_strs) > 0 &&
@@ -743,16 +749,18 @@ build_media_index <- function(main_data, analytical, vof_df, model_details,
     )
 
     # VOF metadata fields
-    media_channel <- if ("MediaChannel" %in% names(vof_rows)) {
-      mc <- unique(vof_rows$MediaChannel[
-        !is.na(vof_rows$MediaChannel) & nzchar(vof_rows$MediaChannel)])
+    channel_col <- if (modern_vof) "VofVariableName" else "MediaChannel"
+    media_channel <- if (channel_col %in% names(vof_rows)) {
+      mc <- unique(vof_rows[[channel_col]][
+        !is.na(vof_rows[[channel_col]]) & nzchar(vof_rows[[channel_col]])])
       if (length(mc)) mc[1] else ""
     } else ""
 
-    sub_channel <- if ("SubChannel" %in% names(vof_rows)) {
-      sc <- unique(vof_rows$SubChannel[
-        !is.na(vof_rows$SubChannel) & nzchar(vof_rows$SubChannel)])
-      if (length(sc)) sc[1] else ""
+    complement_col <- if (modern_vof) "VofComplement" else "SubChannel"
+    sub_channel <- if (complement_col %in% names(vof_rows)) {
+      sc <- unique(vof_rows[[complement_col]][
+        !is.na(vof_rows[[complement_col]]) & nzchar(vof_rows[[complement_col]])])
+      if (length(sc)) paste(sc, collapse = " | ") else ""
     } else ""
 
     effect <- if ("Effect" %in% names(vof_rows)) {
@@ -779,6 +787,20 @@ build_media_index <- function(main_data, analytical, vof_df, model_details,
       activity_keyword = act_kw,
       spend_keyword = spend_kw
     )
+    component_rows <- if (modern_vof) {
+      vof_df[vof_df$MainModelVariableName %in%
+               c(mv, role_info$for_indices_variable %||% ""), , drop = FALSE]
+    } else vof_rows[0, , drop = FALSE]
+    component_rules <- build_vof_component_rules(
+      component_rows, anal_var_names, schema_metadata
+    )
+    if (modern_vof && !length(component_rules)) {
+      stop("VOF channel has no resolvable component rows: ", mv, call. = FALSE)
+    }
+    if (identical(pair_source, "RAE fallback")) {
+      component_rules <- extend_vof_fallback_rules(component_rules, pair_source_pairs)
+    }
+    tmp_cfg$vof_component_rules <- component_rules
     long_filters <- useful_longitudinal_filters(modeled_anal_var_names)
     effective_scope <- filter_effective_rae_for_channel(
       tmp_cfg,
@@ -866,6 +888,21 @@ build_media_index <- function(main_data, analytical, vof_df, model_details,
       vof_geo_order     = NA_integer_,
       vof_geo_group_size = 0L,
       segment_overrides = segment_overrides,
+      vof_component_rules = component_rules,
+      vof_filter_groups = if (modern_vof) {
+        group_cols <- grep("Group$", names(component_rows), value = TRUE)
+        setNames(lapply(group_cols, function(col) unique(as.character(
+          component_rows[[col]][!is.na(component_rows[[col]]) &
+                                   nzchar(component_rows[[col]])]
+        ))), sub("Group$", "", group_cols))
+      } else list(),
+      vof_filter_summary = if (length(component_rules)) paste(unique(unlist(lapply(
+        component_rules, function(row) vapply(names(row$filters), function(dim) {
+          spec <- row$filters[[dim]]
+          paste0(dim, ": ", spec$action, "|", spec$operator, " [",
+                 paste(spec$values, collapse = ", "), "]")
+        }, character(1))
+      ))), collapse = " | ") else "",
       model_metric      = model_metric,
       activity_keyword  = act_kw,
       spend_keyword     = spend_kw,
@@ -913,7 +950,8 @@ build_media_index <- function(main_data, analytical, vof_df, model_details,
       ModelMetric = model_metric,
       MinPeriod = if (!is.na(min_p)) as.character(min_p) else "",
       MaxPeriod = if (!is.na(max_p)) as.character(max_p) else "",
-      GeographyRule = if (length(segment_overrides)) "VOF geography include/exclude" else "All",
+      GeographyRule = if (length(component_rules)) "VOF component filters" else
+        if (length(segment_overrides)) "VOF geography include/exclude" else "All",
       UsefulLongitudinalFilters = long_filters$text,
       ConnectionSource = "VOF",
       ConnectionStatus = connection_status,

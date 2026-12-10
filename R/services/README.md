@@ -15,6 +15,7 @@ adding a file here does not load it automatically.
 
 | File | Responsibility | Main consumer |
 | --- | --- | --- |
+| `vof_metadata.R` | Validate legacy/new Media VOF rows and apply explicit cross-sectional rules by Analytical component. | Setup, Media Index, Process, Total Check |
 | `media_variable_index.R` | Reconcile RAE, Analytical, VOF, and raw ModelDetails into channel candidates and audit data. Explicit non-modeled Details rows cannot be reactivated by Analytical fallback. | Setup, Channels |
 | `total_check.R` | Reconcile the exact Analytical model variable with effective modeled RAE and final modeled splits by Period and cross-sectional keys. | Process diagnostics, Export review |
 | `splits_metadata.R` | Read, normalize, and serialize channel configuration, including older metadata conventions. | Channels, Export |

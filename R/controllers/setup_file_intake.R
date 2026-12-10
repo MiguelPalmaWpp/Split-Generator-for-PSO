@@ -359,23 +359,21 @@ register_setup_file_intake <- function(ctx) {
                                         stringsAsFactors = FALSE,
                                         showProgress = FALSE))
       vof_raw <- clean_data_columns(vof_raw)
-      req_fixed <- c("AnalyticalVariableName", "MainModelVariableName",
-                     "MinPeriod", "MaxPeriod")
-      miss_vof <- setdiff(req_fixed, names(vof_raw))
-      if (!any(c("Geography", "Geographies") %in% names(vof_raw)))
-        miss_vof <- c(miss_vof, "Geography (or Geographies)")
-      if (length(miss_vof) > 0) {
-        showNotification(paste0("VOF missing required columns: ",
-                                paste(miss_vof, collapse = ", ")),
-                         type = "error", duration = 15)
+      checked <- tryCatch(prepare_vof_metadata(vof_raw), error = identity)
+      if (inherits(checked, "error")) {
+        showNotification(conditionMessage(checked), type = "error", duration = 15)
         return(FALSE)
       }
-      rv$vof_data <- vof_raw
+      rv$vof_data <- checked$data
+      rv$vof_excluded_types <- checked$excluded_types
       set_file_meta("vof", file_row, nrow(rv$vof_data), ncol(rv$vof_data), source,
-                    rule = "VOF required columns matched")
+                    rule = paste0("VOF required columns matched; ",
+                                  checked$excluded_types, " non-Media rows excluded"))
       if (!identical(source, "batch")) {
-        showNotification(paste0("VOF loaded - ", format(nrow(vof_raw), big.mark = ","),
-                                " rows"),
+        showNotification(paste0("VOF loaded - ", format(nrow(rv$vof_data), big.mark = ","),
+                                " Media rows",
+                                if (checked$excluded_types) paste0("; ", checked$excluded_types,
+                                                                   " other Type rows excluded") else ""),
                          type = "message", duration = 4)
       }
       TRUE
@@ -494,7 +492,8 @@ register_setup_file_intake <- function(ctx) {
                       reason = "Matched REQUIRED_COLS"))
         if (all(c("AnalyticalVariableName", "MainModelVariableName",
                   "MinPeriod", "MaxPeriod") %in% cols) &&
-            any(c("Geography", "Geographies") %in% cols))
+            (any(c("Geography", "Geographies") %in% cols) ||
+               any(sub("Filter$", "", grep("Filter$", cols, value = TRUE)) %in% cols)))
           return(list(kind = "vof", data = NULL,
                       reason = "CSV VOF required columns"))
         if (all(model_details_required_cols %in% cols))

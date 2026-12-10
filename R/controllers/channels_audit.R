@@ -91,6 +91,16 @@ register_channels_audit <- function(ctx) {
           " VOF row(s) because ModelDetails marks them as not modelled (NONE)."
         ))
       }
+      if (nzchar(cfg$vof_filter_summary %||% "")) {
+        notes <- c(notes, paste0("VOF component filters: ", cfg$vof_filter_summary))
+      }
+      if (length(cfg$vof_filter_groups %||% list())) {
+        group_text <- vapply(names(cfg$vof_filter_groups), function(dim) {
+          values <- cfg$vof_filter_groups[[dim]]
+          paste0(dim, ": ", paste(values, collapse = ", "))
+        }, character(1))
+        notes <- c(notes, paste0("VOF groups: ", paste(group_text, collapse = " | ")))
+      }
       legacy_tbr <- trimws(as.character(cfg$legacy_time_break_label %||% ""))
       canonical_tbr <- trimws(as.character(cfg$time_break_label %||% ""))
       if (identical(cfg$source %||% "", "vof") &&

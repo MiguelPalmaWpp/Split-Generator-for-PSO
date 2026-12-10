@@ -257,6 +257,7 @@ mod_channels_server <- function(id, data, media_index, config = reactive(list())
         as.character(cfg$min_period %||% ""),
         as.character(cfg$max_period %||% ""),
         cfg$geo_label %||% "",
+        pso_cache_key("vof-components", cfg$vof_component_rules %||% list()),
         sep = "::"
       )
     }
@@ -437,6 +438,9 @@ mod_channels_server <- function(id, data, media_index, config = reactive(list())
           filter_to_analytical_varkey_combinations(scoped, cfg, sm),
           error = \(e) scoped
         )
+        if (length(cfg$vof_component_rules %||% list())) {
+          scoped <- apply_vof_component_rules(scoped, cfg$vof_component_rules)
+        }
         filtered <- filter_preview_dates(scoped, cfg)
         list(
           data = filtered$data,
@@ -469,6 +473,9 @@ mod_channels_server <- function(id, data, media_index, config = reactive(list())
           rv$channels[[nm]]$activity_keyword  <- new_cfg$activity_keyword
           rv$channels[[nm]]$spend_keyword     <- new_cfg$spend_keyword
           rv$channels[[nm]]$segment_overrides <- new_cfg$segment_overrides
+          rv$channels[[nm]]$vof_component_rules <- new_cfg$vof_component_rules %||% list()
+          rv$channels[[nm]]$vof_filter_summary <- new_cfg$vof_filter_summary %||% ""
+          rv$channels[[nm]]$vof_filter_groups <- new_cfg$vof_filter_groups %||% list()
           rv$channels[[nm]]$vof_time_breaks   <- new_cfg$vof_time_breaks %||% list()
           rv$channels[[nm]]$media_channel     <- new_cfg$media_channel %||% ""
           rv$channels[[nm]]$sub_channel       <- new_cfg$sub_channel %||% ""

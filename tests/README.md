@@ -22,6 +22,7 @@ run before publishing.
 | Area | Scripts | Representative checks |
 | --- | --- | --- |
 | Setup and index | `setup_module_upload.R`, `media_variable_index_service.R` | Upload state, VOF/Details authority, index construction. |
+| VOF compatibility | `vof_metadata_contract.R`, `vof_media_index_new.R`, `vof_filter_integration.R` | Legacy/new schemas, Media-only rows, component rules, and shared RAE scope. |
 | Channels and metadata | `channels_module_state.R`, `metadata_roundtrip.R` | Session configuration and metadata serialization/import compatibility. |
 | Processing | `async_processing_parity.R`, `process_invalidation.R`, `sap_service.R` | Common pipeline output, worker parity, stale result detection, late-result rejection, SAP construction and parsing. |
 | Reconciliation | `total_check_service.R`, `export_total_check.R`, `process_sap_review.R` | Exact geography/date keys, zeros, modeled-only totals, matching Process/Export review outcomes, and sidebar/tab consistency after SAP apply/undo/reset. |

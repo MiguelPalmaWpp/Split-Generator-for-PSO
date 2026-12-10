@@ -304,7 +304,9 @@ register_setup_contracts <- function(ctx) {
         if (!isTRUE(date_info$has_date)) blockers <- c(blockers, "No valid Period values")
         if (date_info$invalid > 0) warnings <- c(warnings, paste0(date_info$invalid, " Analytical Period value(s) could not be parsed"))
       } else if (kind == "vof") {
-        if (!any(c("Geography", "Geographies") %in% names(df))) blockers <- c(blockers, "Geography or Geographies")
+        if (!any(c("Geography", "Geographies") %in% names(df)) &&
+            !any(sub("Filter$", "", grep("Filter$", names(df), value = TRUE)) %in% names(df)))
+          blockers <- c(blockers, "Cross-sectional dimension")
         if (date_info$invalid > 0) warnings <- c(warnings, paste0(date_info$invalid, " VOF Min/Max Period value(s) could not be parsed"))
         if (!"Metric" %in% names(df)) warnings <- c(warnings, "Metric column not found; Activity/Spend keywords will be inferred")
       } else if (kind == "details") {

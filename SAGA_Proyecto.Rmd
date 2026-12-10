@@ -1,0 +1,222 @@
+---
+title: "SAGA: arquitectura, reglas y operación"
+subtitle: "Splits Automation Generator App para Splits for Deep Dives"
+author: "Advanced Analytics Colombia / WPP Media"
+lang: es
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+    df_print: paged
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+```
+
+# Propósito y alcance
+
+SAGA transforma datos del RAE en splits auditables para **Splits for Deep Dives**. No es solamente un generador de columnas: vincula la variable modelada en Analytical con sus componentes descritos en VOF Metadata, comprueba qué entró realmente al modelo según ModelDetails, permite decidir la granularidad de los splits, ejecuta el procesamiento, reconcilia totales y empaqueta resultados reutilizables. El objetivo operativo es que una persona pueda explicar de dónde provino cada split, qué filtros se aplicaron y por qué un resultado requiere revisión.
+
+La aplicación está escrita en R y Shiny. Su flujo principal es **Setup → Channels → Process → Export**. **Model Build** es el flujo operativo para construir una estructura nueva. **Model Update** tiene preparación desde un ZIP histórico, pero permanece *In development* hasta validar un ciclo completo con datos representativos. **Model Refresh** tiene una pestaña propia y aún no constituye un flujo implementado. Esta distinción evita presentar una interfaz disponible como garantía de resultados validados.
+
+Este texto describe el contrato y el estado observado en el repositorio. Para detalles que cambian con cada versión, el código y las pruebas son la fuente de verdad. El [README](README.md), la [arquitectura](R/ARCHITECTURE.md) y los [contratos](R/contracts/README.md) complementan esta explicación.
+
+## Qué problema resuelve
+
+Una variable de modelo puede corresponder a múltiples componentes de medios, períodos, geografías y dimensiones longitudinales. El RAE aporta filas de actividad o gasto; Analytical aporta la variable modelada ya transformada; VOF explica la composición y el ámbito; ModelDetails define si la variable fue modelada. Sin un contrato común, una fila descartada puede reaparecer por un fallback, dos geografías pueden confundirse, o un split puede sumar datos fuera del período modelado. SAGA hace explícitas esas decisiones y conserva una pista de auditoría desde la carga hasta el ZIP.
+
+## Vocabulario
+
+| Término | Significado dentro de SAGA |
+|:--|:--|
+| Canal | Unidad de configuración y procesamiento identificada por la variable principal modelada. |
+| `MainModelVariableName` | Identidad técnica y visible del canal VOF. |
+| `AnalyticalVariableName` | Componente analítico de un canal; varias filas pueden pertenecer a una variable principal. |
+| Modeled | Métrica que efectivamente fue modelada: Activity o Spend/Cost. |
+| ForIndices | Métrica acompañante usada para índices cuando existe una pareja compatible. |
+| Split | Serie resultante de aplicar filtros, período y granularidad a una variable fuente. |
+| SAP | *Splits Aggregation Plan*: instrucciones para agregar splits mediante `MergeName`. |
+| Focus / Non-Focus | Vistas de períodos según la configuración de reporte del modelo. |
+| Total Check | Reconciliación entre Analytical, RAE efectivo y splits finales Modeled. |
+
+# Evolución del producto
+
+El proyecto comenzó con una aplicación Shiny capaz de crear y descargar splits. La carga y la configuración se consolidaron después; VOF Metadata pasó a orientar la creación de canales y surgió el Media Variable Index para conectar VOF, ModelDetails, Analytical y RAE. Más adelante se añadieron auditorías por canal, soporte de Spend/Cost modelado, SCWA, ROIs, metadata reutilizable, Total Check canónico, SAP y Analytical Extended con componentes originales y agregados. Las operaciones largas ganaron un modal de estado y Process incorporó una ruta asíncrona con fallback síncrono. Finalmente, la arquitectura se dividió en contratos, servicios, vistas y controladores, manteniendo las interfaces públicas de los módulos.
+
+La motivación de esta reorganización fue **reducir acoplamiento sin cambiar los resultados**: una regla de filtrado o reconciliación debe tener un dueño identificable y pruebas enfocadas, mientras que el estado de sesión y las interacciones siguen bajo Shiny. La [historia de commits](https://github.com/MiguelPalmaWpp/Split-Generator-for-PSO/commits/main/) permite verificar los hitos; esta sección no pretende ser un registro exhaustivo de fechas.
+
+# Fuentes de datos y autoridad
+
+| Fuente | Qué aporta | Regla de autoridad |
+|:--|:--|:--|
+| RAE Datafile | Filas de Activity y Spend/Cost con fechas y dimensiones. | Es la materia prima de los splits; requiere filtros de canal. |
+| Analytical Dataset | Columnas modeladas, fechas y cross-sections del modelo. | Su columna exacta define `ModelTotal` y las fechas de Total Check. |
+| VOF Metadata | Componentes, períodos, nombres informativos y filtros. | Define el ámbito operativo del canal; no reemplaza a ModelDetails para decidir si fue modelado. |
+| ModelDetails | `VariableName` y `Type`, incluidos registros `NONE`. | Si hay registro explícito, solo `IN` y `FIXED` activan la variable. |
+| ROIs by Channel | Valores ROI por canal. | Alimenta Seed For Indices y diagnósticos; su ausencia puede producir revisión. |
+| Splits Metadata | Configuración guardada de canales, breaks, aliases y SAP. | Se importa con compatibilidad hacia atrás y validación de referencias. |
+
+Setup mantiene una versión completa de ModelDetails para el índice y puede exponer una vista filtrada para interfaces que solo requieren variables modeladas. Esta separación es crucial: eliminar las filas `NONE` **antes** de construir el índice haría que una variable explícitamente descartada pareciera ausente; Analytical podría reactivarla por fallback y producir canales o TimeBreaks falsos.
+
+## Identidades que no deben confundirse
+
+`Phoenix` y `Phoenix Prescott` son valores de Geography distintos. SAGA no debe inferir igualdad por prefijo, cercanía de texto ni fecha más próxima. Del mismo modo, un nombre de reporte en `VofVariableName` no sustituye la identidad del canal en `MainModelVariableName`. Las comparaciones usan llaves exactas y las normalizaciones de nombres se reservan para los contratos que explícitamente las permiten.
+
+# Recorrido operativo
+
+## 1. Setup: recibir y validar
+
+Setup carga archivos individuales o en lote, identifica tipos, valida columnas y fechas, compara cobertura entre Analytical y RAE y construye el Media Variable Index. La carga conserva un resumen permanente; el modal global comunica las etapas de operaciones largas. La validación distingue bloqueos de advertencias: un archivo inválido impide avanzar en el cálculo correspondiente, mientras una cobertura ROI incompleta puede dejar continuar con revisión.
+
+El índice combina fuentes sin tratar todas como equivalentes. La regla decisiva es:
+
+1. Si una variable VOF existe explícitamente en ModelDetails, `IN` o `FIXED` la habilitan; `NONE` y otros tipos no modelados la excluyen.
+2. Si **no** existe registro en ModelDetails, Analytical puede servir como fallback compatible.
+3. Una variable VOF descartada no debe generar canal, período, GeoLabel ni sugerencia manual.
+4. Los TimeBreaks se cuentan por rangos activos, no por número de filas VOF ni por geografías.
+
+El formato VOF nuevo admite `VofVariableName`, `VofComplement` y parejas `<Dimensión>` / `<Dimensión>Filter`, por componente. Una regla como `Include|Exact` conserva solo los valores indicados con igualdad exacta; `Exclude|StartsWith` descarta los que comienzan por cualquiera de los valores indicados. También se admiten `EndsWith` y `Contains`. Una dimensión y su filtro ambos vacíos no restringen; uno solo presente es inválido. Solo filas operativas `Type = Media` participan en el índice nuevo. Los VOF anteriores conservan su interpretación histórica. Las reglas se guardan por componente: no se deben mezclar los filtros de dos filas del mismo canal antes de filtrar sus datos.
+
+## 2. Channels: configurar el significado del split
+
+Channels presenta canales disponibles, su auditoría y controles para orden de splits, fechas, filtros, breaks, renombres y agregaciones guardadas. La auditoría indica conexión con RAE, fuente, filas, variable modelada, períodos, ROI y reglas aplicadas. La configuración importada puede sobrescribir canales coincidentes sin borrar los demás.
+
+Un *Dimension Break* divide una dimensión textual en partes nombradas. Si se configuran tres partes y el dato trae solo `Action - Brand`, el resultado es `Action | Brand | Unknown`. Un hueco interno también produce `Unknown`; un valor fuente literalmente `Total` permanece `Total`. Las partes adicionales se incorporan a la última parte configurada. Esta regla se usa en previews y en Process, de manera que el nombre visto antes de procesar coincida con el nombre final. Los renombres afectan la granularidad visible sin alterar la identidad técnica de `VariableSplit`.
+
+Splits Metadata usa columnas para tipos de registro `Channel`, `Break`, `Rename` y `SAP`. Se siguen aceptando formatos anteriores. Al migrar breaks antiguos, el relleno de partes faltantes se normaliza a `Unknown`; una referencia de merge obsoleta se conserva para revisión, no se aplica mediante una sustitución textual potencialmente incorrecta.
+
+## 3. Process: generar, diagnosticar y agregar
+
+La pestaña Modeled aparece primero, tanto en orden como en selección inicial. Si el modelo usa Spend/Cost, esa métrica encabeza la interfaz y sus KPIs; si usa Activity, Activity ocupa ese lugar. ForIndices es una vista secundaria de la métrica acompañante. Cuando VOF/Details no proporciona pareja, el sistema puede buscar candidatos compatibles en RAE; el fallback no desplaza una pareja explícita.
+
+Cada canal pasa por un pipeline común. Se filtra el RAE según variables, fechas, exclusiones, geografías, reglas por componente, longitudinales y overrides; se aplican breaks y aliases; se construyen `rag` y `split_manifest`; se aplican agregaciones guardadas; se ejecutan diagnósticos. El `split_manifest` identifica el rol de cada `VariableSplit` y su granularidad efectiva. Process Selected trabaja con un canal. Process All y los reprocesos manejan lotes, registran fallos individuales y continúan con el siguiente canal. Un resultado queda obsoleto cuando cambian sus fuentes o configuración; las respuestas tardías de workers se descartan si la firma ya no coincide.
+
+### Splits Aggregation Plan (SAP)
+
+El SAP descarga una tabla con `VariableSplit`, dimensiones efectivas del Split Order, `MergeName` y estadísticas de la métrica modelada. Las dimensiones son informativas; `VariableSplit` sigue siendo la llave técnica y `MergeName` define qué filas se agregan. Los merges se aplican a Modeled y su relación con ForIndices se mantiene mediante el contrato del procesamiento. Un split ya agregado puede participar en otra agregación; en la granularidad resultante se conserva el valor común o se muestra `Multiple` cuando los componentes difieren. Los planes legacy basados en `VariableSplit` o `Split` se aceptan mediante adaptación.
+
+### Estados operativos
+
+`Processed` indica que el cálculo terminó; `Review` indica que el canal produjo resultado pero requiere inspección, por ejemplo por un Total Check con diferencias. `Failed` indica error capturado. `Needs reprocess` significa que los resultados existentes ya no representan la configuración o las fuentes actuales. El modal de operación comunica progreso por archivos o canales sin sustituir los diagnósticos permanentes de la interfaz.
+
+## 4. Export: construir el paquete
+
+Export toma resultados procesados y su configuración, evalúa incidencias y crea el ZIP `deep_dives_splits_<timestamp>.zip`. Una advertencia no equivale a un bloqueo absoluto, pero ningún archivo obligatorio puede fallar silenciosamente: no se entrega un ZIP parcial.
+
+| Archivo | Papel |
+|:--|:--|
+| `Analytical Splits Extended.csv` | Analytical original más columnas de splits. |
+| `Analytical Splits Extended.RData` | Mismos datos en un objeto RData. |
+| `Side Model Mapping.csv` | Relación de splits con variables y pesos del modelo. |
+| `Seed For Indices.csv` | Datos semilla para índices, incluidas las métricas y ROI disponibles. |
+| `Splits Metadata.csv` | Configuración reutilizable. |
+| `Split Composition.csv` | Linaje de componentes y agregados; solo se exige cuando hay merges SAP activos. |
+
+Analytical Extended conserva **splits base previos al SAP** y **agregados finales**. Un split sin agregar aparece una sola vez; no se añaden niveles intermedios de agregación. También incluye los splits ForIndices compatibles, sin convertirlos en una segunda variable modelada. Los nombres técnicos se preservan y los conflictos de nombres se resuelven con identificadores de canal cuando hace falta. CSV y RData deben tener las mismas columnas y valores.
+
+# Total Check: reconciliación canónica
+
+Total Check compara tres cantidades por llave:
+
+\[
+\text{ModelTotal} \quad\text{vs}\quad \text{RAEEffectiveTotal} \quad\text{vs}\quad \text{SplitTotal}.
+\]
+
+`ModelTotal` viene **solo** de la columna exacta `cfg$model_variable` en Analytical. El rango efectivo es la intersección entre las fechas disponibles para esa variable y `min_period` / `max_period` auditados. Si estos límites no existen, se usa el tramo de observaciones no `NA`. Los ceros dentro del rango son observaciones válidas. No se vuelve a filtrar Analytical con reglas VOF: esa columna ya representa el resultado modelado.
+
+`RAEEffectiveTotal` resulta de aplicar al RAE el mismo contrato de filtros que usa Process. Es diagnóstico, no un nuevo archivo exportable. `SplitTotal` suma los `VariableSplit` finales cuyo rol en `split_manifest` es `modeled`; ForIndices queda fuera. La comparación se hace por `Period` exacto y cross-sections efectivas. Cuando hay una dimensión longitudinal usable en ambos lados, se incorpora a la llave. Nunca se empareja por fecha cercana ni por semejanza entre nombres geográficos.
+
+| Resultado | Lectura |
+|:--|:--|
+| `OK` | Las tres cantidades coinciden dentro de la tolerancia. |
+| `Source/Filter mismatch` | Analytical difiere del RAE efectivo: revisar fuentes y filtros. |
+| `Processing mismatch` | RAE coincide con Analytical, pero los splits procesados difieren. |
+| `Missing key` | Falta una fecha o cross-section en uno de los lados. |
+
+La tolerancia absoluta es de `0.01`, además de diferencias atribuibles únicamente a precisión flotante relativa. Si una llave Analytical está repetida con valores idénticos se conserva una observación; si los valores difieren se suman y se advierte la duplicidad. La tabla de detalle muestra únicamente las llaves con mismatch, mientras el resumen informa cuántas llaves se revisaron.
+
+**Ejemplo:** si Analytical tiene `Geography = Phoenix Prescott` y el RAE tiene `Phoenix`, son dos llaves distintas. Aunque coincidan la semana y la variable, el sistema debe reportar faltantes o excedentes; no debe rebautizar ni excluir automáticamente a ninguna. Si ambos orígenes contienen `Phoenix Prescott` y `Phoenix`, cada pareja se compara de forma independiente.
+
+# Arquitectura interna
+
+```text
+app.R / global.R / ui.R / server.R
+                 |
+             R/mod_*.R           <- estado y API pública por sesión
+              /     \
+ R/controllers/     R/views/     <- observers/renderers e interfaz
+              \     /
+             R/services/         <- reglas de dominio con argumentos explícitos
+                 |
+        R/contracts/ + R/utils/  <- formas mínimas y helpers compartidos
+```
+
+`global.R` carga utilidades, contratos, servicios, vistas, controladores y módulos en orden explícito. `server.R` conecta los módulos. Los cuatro `mod_*.R` conservan sus funciones públicas y reactivos de retorno. Los controladores reciben un contexto de sesión nombrado y registran observers y outputs dentro del módulo dueño. Las vistas construyen UI sin apropiarse del estado. Los servicios reciben data frames y configuración explícitos; no dependen de `session`, inputs ni reactivos. Las listas R son el mecanismo de contrato: no se introdujeron clases formales para esta migración.
+
+## Contratos principales
+
+| Contrato | Campos o garantía mínima |
+|:--|:--|
+| Bundle de Setup | `all_rags`, `analytical`, `dates_df`; el RAE original permanece sin mutación. |
+| Configuración de canal | `model_variable` exacta más roles, filtros, períodos, breaks, aliases y merges. |
+| Media Variable Index | `channels`, `connection_map`, `role_map`, `summary`, `vof_contract`. |
+| Resultado procesado | `rag`, `cross_cols`, `split_manifest`. |
+| Payload de Process | Datos y firmas serializables, sin objetos de Shiny. |
+| Resultado de Total Check | `status`, `summary`, `detail`, `diagnostics`, conteos por etapa, filtros y advertencias. |
+
+Los validadores de contratos comprueban la forma mínima, no toda la semántica. Una lista con `model_variable` puede tener estructura válida y, sin embargo, apuntar a una columna que no existe en Analytical. La validación contextual se realiza donde están disponibles los datos necesarios.
+
+## Procesamiento síncrono y asíncrono
+
+`process_channel_pipeline(payload)` es la ruta de cálculo compartida. Con `mirai`, un worker recibe datos y configuración serializables; la sesión principal integra el resultado solo después de validar firmas y versión. Si los workers no están disponibles, la ruta síncrona usa el mismo pipeline. Esto protege la paridad funcional: la concurrencia es una estrategia de ejecución, no una segunda definición de splits. El número de workers, tamaño de payload, costos de serialización y memoria deben medirse por entorno; una mejora de tiempo no justifica perder capacidad para completar Process All.
+
+## Cachés e invalidación
+
+El Media Variable Index depende también de las filas completas de ModelDetails, incluido `Type`; cambiar solo `NONE` a `IN` debe reconstruirlo. Los resultados procesados dependen de datos, esquema, período y configuración efectiva del canal. SAP actualiza su firma de agregación sin declarar vigentes otras fuentes modificadas. Total Check se cachea por canal, firmas relevantes y versión de resultado, y se refresca al aplicar, deshacer o reiniciar SAP. La regla general es sencilla: **un caché nunca debe ocultar un cambio que pueda modificar el resultado**.
+
+# Calidad, pruebas y operación
+
+Las pruebas viven en `tests/` como scripts R ejecutables, no como paquete `testthat`. Cubren carga, VOF nuevo y anterior, Media Variable Index, metadata, SAP, paridad de Process, invalidación, Total Check, builders de Export y reglas del ZIP. Muchos casos usan datos sintéticos para no depender de archivos privados de Cartier o UPS. El [mapa de cobertura](tests/README.md) indica qué script vigila cada área.
+
+Desde la raíz del repositorio, una verificación mínima es:
+
+```{r checks, eval=FALSE}
+files <- c("global.R", "ui.R", "server.R",
+           list.files("R", pattern = "\\.R$", recursive = TRUE,
+                      full.names = TRUE))
+invisible(lapply(files, parse))
+system2("Rscript", "tests/total_check_service.R")
+```
+
+Además, ejecutar todos los scripts de `tests/*.R`, comprobar `git diff --check` y revisar el workflow de GitHub. Antes de publicar, verificar manualmente al menos un ZIP sin SAP (cinco archivos), otro con SAP (seis), Process All con mezcla de éxito y error, la interfaz de carga a descarga y dos sesiones simultáneas. Las pruebas de servicio no sustituyen una prueba real del navegador ni del `downloadHandler`.
+
+## Dependencias y despliegue
+
+`renv.lock` fija el entorno R; `Description` declara dependencias y `manifest.json` describe el despliegue en Posit Connect Cloud. Tras cambiar dependencias o archivos cargados, regenerar el manifest desde la versión R prevista y comprobar el arranque en una sesión limpia. En desarrollo, `renv::restore(prompt = FALSE)` y `renv::status()` ayudan a detectar divergencias. El README describe el procedimiento exacto y el archivo de entrada `app.R`.
+
+## Riesgos y límites conocidos
+
+1. **Model Update** requiere validación integral con un ZIP histórico y datos actuales reales. Su preparación no prueba por sí sola la corrección del resultado final.
+2. **Model Refresh** sigue en desarrollo; no debe anunciarse como operación lista.
+3. **Cobertura de navegador**: faltan pruebas automatizadas de carga, navegación y descarga completa. Mantener una verificación manual de release.
+4. **Datos heterogéneos**: una nueva convención de VOF, fechas, nombres o llaves debe añadirse al contrato y a una regresión antes de alterar heurísticas globales.
+5. **Asincronía**: la caída de un worker, un payload excesivo o una respuesta obsoleta deben producir fallback o descarte explícito, no un lote detenido indefinidamente.
+6. **Compatibilidad**: los formatos legacy de metadata y Merge Plan siguen entrando; sus referencias obsoletas requieren revisión, no corrección textual automática.
+
+# Guía para extender SAGA
+
+Ante una regla nueva, identificar primero su fuente de autoridad y su dueño. Por ejemplo, un filtro VOF se define en el servicio de VOF, se aplica mediante el helper compartido de RAE y se observa en Channels Audit y Total Check. Cambiar solo un render de Shiny no garantiza que Process y Export coincidan. Una extensión completa exige: contrato de entrada, normalización, aplicación única, invalidación de firma, diagnóstico visible, prueba sintética y comparación con un caso representativo.
+
+Para un nuevo archivo exportado, definir si es obligatorio o condicional, comprobar sus columnas y llaves, incorporarlo a las dimensiones estimadas, al ZIP y a las pruebas de paridad. Para una nueva opción de canal, mantener compatibilidad de Splits Metadata y validar que los workers reciban un valor serializable. Esta disciplina permite seguir modularizando sin convertir cada módulo en una nueva fuente de reglas de negocio.
+
+# Referencias del repositorio
+
+- [README general](README.md): operación, instalación, archivos y despliegue.
+- [Arquitectura](R/ARCHITECTURE.md): orden de carga y límites entre capas.
+- [Contratos](R/contracts/README.md): listas y validadores compartidos.
+- [Servicios](R/services/README.md): mapa de reglas de dominio.
+- [Controladores](R/controllers/README.md) y [vistas](R/views/README.md): presentación y estado reactivo.
+- [Pruebas](tests/README.md): cobertura y vacíos conocidos.
+- [Scripts](scripts/README.md): tareas de mantenimiento del repositorio.

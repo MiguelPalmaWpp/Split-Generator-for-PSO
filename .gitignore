@@ -16,6 +16,7 @@ rsconnect/
 *.rds
 *.RData
 Data*/
+Data Testing/
 data/
 uploads/
 

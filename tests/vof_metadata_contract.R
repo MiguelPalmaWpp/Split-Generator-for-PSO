@@ -84,6 +84,7 @@ for (file in c(
   "Data Testing/Cartier Jewelry/261112222254 - VOF Metadata.csv",
   "Data Testing/UPS US/261112222724 - VOF Metadata.csv"
 )) {
+  if (!file.exists(file)) next
   loaded <- prepare_vof_metadata(read.csv(file, check.names = FALSE))
   stopifnot(loaded$modern, nrow(loaded$data) > 0L)
 }

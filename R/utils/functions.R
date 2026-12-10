@@ -1349,7 +1349,7 @@ get_useful_long_values <- function(analytical_varkeys, name_lookup, dim) {
   rows <- name_lookup[
     name_lookup$OriginalName %in% analytical_varkeys &
       !is.na(name_lookup[[dim]])                     &
-      trimws(name_lookup[[dim]]) != "Total"          &
+      tolower(trimws(as.character(name_lookup[[dim]]))) != "total" &
       nzchar(trimws(name_lookup[[dim]])),
     , drop = FALSE]
 

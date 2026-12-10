@@ -135,6 +135,26 @@ extend_vof_fallback_rules <- function(rules, source_pairs) {
   rules
 }
 
+# Evaluate one dimension with OR within value groups and AND between groups.
+vof_filter_matches <- function(actual, spec) {
+  groups <- spec$groups %||% list(list(operator = spec$operator,
+                                      values = spec$values))
+  matches <- rep(TRUE, length(actual))
+  for (group in groups) {
+    group_matches <- rep(FALSE, length(actual))
+    for (value in group$values) {
+      one <- switch(group$operator,
+        Exact = actual == value,
+        StartsWith = startsWith(actual, value),
+        EndsWith = endsWith(actual, value),
+        Contains = grepl(value, actual, fixed = TRUE))
+      group_matches <- group_matches | (one %in% TRUE)
+    }
+    matches <- matches & group_matches
+  }
+  if (identical(spec$action, "Include")) matches else !matches
+}
+
 # Match each RAE row against the union of its component predicates once.
 apply_vof_component_rules <- function(data, rules) {
   if (!length(rules) || !nrow(data)) return(data)
@@ -148,24 +168,7 @@ apply_vof_component_rules <- function(data, rules) {
     }
     for (dim in names(rule$filters)) {
       if (!dim %in% names(data)) stop("Missing RAE dimension: ", dim, call. = FALSE)
-      spec <- rule$filters[[dim]]
-      actual <- as.character(data[[dim]])
-      groups <- spec$groups %||% list(list(operator = spec$operator,
-                                          values = spec$values))
-      matches <- rep(TRUE, nrow(data))
-      for (group in groups) {
-        group_matches <- rep(FALSE, nrow(data))
-        for (value in group$values) {
-          one <- switch(group$operator,
-            Exact = actual == value,
-            StartsWith = startsWith(actual, value),
-            EndsWith = endsWith(actual, value),
-            Contains = grepl(value, actual, fixed = TRUE))
-          group_matches <- group_matches | (one %in% TRUE)
-        }
-        matches <- matches & group_matches
-      }
-      hit <- hit & if (identical(spec$action, "Include")) matches else !matches
+      hit <- hit & vof_filter_matches(as.character(data[[dim]]), rule$filters[[dim]])
     }
     keep <- keep | (hit %in% TRUE)
   }

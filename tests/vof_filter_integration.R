@@ -65,4 +65,7 @@ vof_total <- data.frame(AnalyticalVariableName = lookup$OriginalName,
                         Geography = "Phoenix", GeographyFilter = "Include|Exact")
 component <- build_vof_component_rules(vof_total, lookup$OriginalName, schema)
 stopifnot(identical(names(component[[1]]$longitudinal), "Product"))
+stopifnot(identical(get_useful_long_values(lookup$OriginalName, lookup, "Product"),
+                    "UPS.COM"))
+stopifnot(!length(get_useful_long_values(lookup$OriginalName, lookup, "Campaign")))
 cat("VOF_FILTER_INTEGRATION_OK\n")

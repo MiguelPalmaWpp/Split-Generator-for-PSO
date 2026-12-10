@@ -113,6 +113,27 @@ filter_to_analytical_key_domain <- function(data, analytical_keys, key_cols) {
   )
 }
 
+# Scope Analytical keys to the channel's cross-sectional VOF rules. Values are
+# already modeled and must not be transformed or filtered by RAE variable names.
+filter_analytical_vof_keys <- function(data, cfg, cross_cols) {
+  rules <- cfg$vof_component_rules %||% list()
+  modeled_names <- cfg$modeled_analytical_variables %||% character(0)
+  rules <- Filter(function(rule) rule$analytical %in% modeled_names, rules)
+  if (!length(rules) || !nrow(data)) return(data)
+  keep <- rep(FALSE, nrow(data))
+  for (rule in rules) {
+    hit <- rep(TRUE, nrow(data))
+    for (dim in intersect(names(rule$filters), cross_cols)) {
+      if (!dim %in% names(data))
+        stop("Analytical is missing VOF cross-sectional dimension: ", dim,
+             call. = FALSE)
+      hit <- hit & vof_filter_matches(as.character(data[[dim]]), rule$filters[[dim]])
+    }
+    keep <- keep | (hit %in% TRUE)
+  }
+  data[keep, , drop = FALSE]
+}
+
 # Compare exact Analytical keys with filtered RAE and the final modeled splits.
 # Prefer cfg$model_variable; a single exact configured candidate is accepted
 # when that column is absent. Analytical defines dates and valid key values.
@@ -225,6 +246,16 @@ build_canonical_total_check <- function(analytical, all_rags, result, cfg,
     observed & analytical_df$Period >= min_p & analytical_df$Period <= max_p,
     , drop = FALSE
   ]
+  analytical_scoped <- tryCatch(
+    filter_analytical_vof_keys(analytical_scoped, cfg, cross_cols),
+    error = identity
+  )
+  if (inherits(analytical_scoped, "error")) {
+    return(empty_result("error", conditionMessage(analytical_scoped)))
+  }
+  if (!nrow(analytical_scoped)) {
+    return(empty_result("error", "No Analytical keys match the channel VOF cross-sectional scope."))
+  }
   exact_periods <- sort(unique(analytical_scoped$Period))
   available_cross_cols <- intersect(cross_cols, names(analytical_scoped))
   if (length(setdiff(cross_cols, names(analytical_scoped)))) {
@@ -440,6 +471,35 @@ build_canonical_total_check <- function(analytical, all_rags, result, cfg,
       dplyr::all_of(key_cols), ModelTotal, RAEEffectiveTotal, SplitTotal,
       ModelVsRAEDiff, RAEVsSplitDiff, ModelVsSplitDiff, Status
     )
+  repeated_value_keys <- 0L
+  if (nrow(rae_data) &&
+      any(detail$Status == "Source/Filter mismatch") &&
+      length(unique(rae_data$VariableName)) == 1L) {
+    unique_value_totals <- data.table::as.data.table(rae_data)[
+      , .(UniqueValueTotal = sum(unique(VariableValue), na.rm = TRUE)),
+      by = key_cols
+    ] %>% as.data.frame()
+    source_differences <- detail %>%
+      dplyr::filter(.data$Status == "Source/Filter mismatch") %>%
+      dplyr::left_join(unique_value_totals, by = key_cols)
+    repeated_value_keys <- sum(
+      !is.na(source_differences$UniqueValueTotal) &
+        total_check_values_match(source_differences$ModelTotal,
+                                 source_differences$UniqueValueTotal, tolerance),
+      na.rm = TRUE
+    )
+    if (repeated_value_keys > 0L) {
+      rae_warnings <- c(
+        rae_warnings,
+        paste0(
+          repeated_value_keys,
+          " mismatched Analytical totals equal sums of unique RAE values, while distinct ",
+          "source rows share the same value. Check whether Analytical dropped ",
+          "repeated values during its construction; Total Check keeps every RAE row."
+        )
+      )
+    }
+  }
   mismatch_count <- sum(detail$Status != "OK", na.rm = TRUE)
   overall_status <- if (mismatch_count == 0L) "ok" else "mismatch"
   message <- if (identical(overall_status, "ok")) {
@@ -473,6 +533,7 @@ build_canonical_total_check <- function(analytical, all_rags, result, cfg,
       missing_split_columns = missing_split_cols,
       analytical_duplicate_keys = model_result$duplicate_keys,
       analytical_conflicting_keys = model_result$conflicting_keys,
+      repeated_value_source_keys = repeated_value_keys,
       comparison_cross_cols = comparison_cross_cols,
       replicated_cross_cols = replicated_cross_cols,
       rae_failure_stage = effective_rae$failure_stage %||% "",

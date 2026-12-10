@@ -8,7 +8,7 @@ Advanced Analytics Colombia / WPP Media
 
 <br>
 
-![R](https://img.shields.io/badge/R-4.5.2-276DC3?style=flat-square)
+![R](https://img.shields.io/badge/R-4.6.1-276DC3?style=flat-square)
 ![Shiny](https://img.shields.io/badge/Shiny-App-5B9BD5?style=flat-square)
 ![Output](https://img.shields.io/badge/Output-5%20core%20files%20%2B%20optional%20SAP-1F8A70?style=flat-square)
 ![Status](https://img.shields.io/badge/Workflow-Setup%20%7C%20Channels%20%7C%20Process%20%7C%20Export-6B7280?style=flat-square)
@@ -458,7 +458,7 @@ validation against representative previous results and current model files.
 
 ## Installation
 
-The lockfile targets **R 4.5.2**, Shiny 1.13, promises 1.5 and mirai 2.7.2.
+The lockfile targets **R 4.6.1**, Shiny 1.13, promises 1.5 and mirai 2.7.2.
 Start from a new R session in the repository root:
 
 ```r
@@ -479,7 +479,7 @@ renv::install(c(
   "shiny@1.13.0",
   "promises@1.5.0",
   "mirai@2.7.2",
-  "nanonext@1.10.2"
+  "nanonext@1.10.4"
 ))
 ```
 
@@ -510,7 +510,7 @@ This repository includes a generated `manifest.json` for source-based deployment
 
 The manifest must be regenerated after dependency or application changes. It should
 use the project R version and `renv.lock` package versions. Generate it from the
-repository root with R 4.5.2:
+repository root with R 4.6.1:
 
 ```r
 files <- c(

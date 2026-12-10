@@ -245,6 +245,19 @@ register_channels_cards <- function(ctx) {
             tags$span(paste(head(excluded_geos, 5), collapse = ", "), class = "info-row-value"),
             tags$span(paste0(" +", n - 5, " more"), class = "text-muted small")))
       }
+      vof_geo_filters <- unique(vapply(cfg$vof_component_rules %||% list(),
+        function(rule) {
+          spec <- rule$filters$Geography
+          if (is.null(spec)) return("")
+          paste0(spec$action, " | ", spec$operator, ": ",
+                 paste(spec$values, collapse = ", "))
+        }, character(1)))
+      vof_geo_filters <- vof_geo_filters[nzchar(vof_geo_filters)]
+      if (length(cfg$vof_component_rules %||% list())) {
+        geo_display <- if (length(vof_geo_filters))
+          tagList(lapply(vof_geo_filters, function(rule) div(rule)))
+        else "No geography restriction"
+      }
       
       roi_info <- lookup_roi(cfg$model_variable %||% rv$selected, rv$selected, cfg)
       roi_ch <- roi_info$channel
@@ -328,7 +341,8 @@ register_channels_cards <- function(ctx) {
                               paste0(format(cfg$min_period, "%Y-%m-%d"), " \u2192 ",
                                      format(cfg$max_period, "%Y-%m-%d"))
                             else "Full range"),
-                mk_info_row("Geo overrides", geo_display),
+                mk_info_row(if (length(cfg$vof_component_rules %||% list()))
+                              "Geography filter" else "Geo overrides", geo_display),
                 mk_info_row("GeoLabel",
                             {
                               gl <- normalize_geo_label(cfg$geo_label %||% "")

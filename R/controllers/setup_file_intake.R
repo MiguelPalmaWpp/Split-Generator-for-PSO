@@ -534,7 +534,8 @@ register_setup_file_intake <- function(ctx) {
         operation_status$start(
           "setup-upload", "Loading data file",
           c("Inspecting files", "Identifying file types", "Reading data",
-            "Validating contracts", "Building Media Variable Index"),
+            "Validating contracts", "Building Media Variable Index",
+            "Checking source totals"),
           1L, file_row$name
         )
       }

@@ -3,7 +3,14 @@
 source("global.R")
 on.exit(shutdown_pso_async(), add = TRUE)
 
-run_setup_upload_fixture <- function() {
+setup_html <- as.character(build_setup_ui("setup"))
+validation_pos <- regexpr("setup-validation_card", setup_html, fixed = TRUE)[[1L]]
+source_qa_pos <- regexpr("setup-source-qa-section", setup_html, fixed = TRUE)[[1L]]
+parameters_pos <- regexpr("global-params-card", setup_html, fixed = TRUE)[[1L]]
+stopifnot(validation_pos > 0L, validation_pos < source_qa_pos,
+          source_qa_pos < parameters_pos)
+
+run_setup_upload_fixture <- function(mismatch = FALSE) {
   root <- tempfile("setup-module-")
   dir.create(root)
   on.exit(unlink(root, recursive = TRUE), add = TRUE)
@@ -18,7 +25,7 @@ run_setup_upload_fixture <- function() {
   model_name <- "Social Impressions_Total_Total_Total_Total"
   analytical <- data.frame(
     Geography = "US", Period = period,
-    setNames(list(c(10, 12)), model_name), check.names = FALSE
+    setNames(list(c(if (mismatch) 11 else 10, 12)), model_name), check.names = FALSE
   )
   vof <- data.frame(
     MainModelVariableName = "Social Impressions --Direct",
@@ -52,15 +59,40 @@ run_setup_upload_fixture <- function() {
     session$flushReact()
     returned <- session$getReturned()
     qa <- returned$qa_status()
+    source_qa <- returned$source_qa()
     index <- returned$media_index()
     stopifnot(
       qa$files_ready, qa$media_ready,
+      identical(source_qa$status, if (mismatch) "blocked" else "passed"),
+      identical(isTRUE(returned$config()$source_qa_passed), !mismatch),
+      identical(nrow(source_qa$detail), if (mismatch) 1L else 0L),
       identical(names(index$channels), "Social Impressions --Direct"),
       index$summary$vof_rows_active == 1L,
       identical(returned$data()$details_raw$Type, "IN")
     )
+    if (mismatch) {
+      stopifnot(!is.null(output$source_qa_display),
+                !is.null(output$source_qa_collapse_status),
+                !is.null(output$source_qa_channel_filter),
+                !is.null(output$source_qa_table))
+      session$setInputs(source_qa_channel = "Social Impressions --Direct")
+      session$flushReact()
+      stopifnot(!is.null(output$source_qa_table))
+    }
+    if (!mismatch) {
+      edited <- index$channels
+      edited[[1L]]$min_period <- max(period) + 365
+      returned$set_qa_channels(edited, returned$data()$data_signature)
+      session$flushReact()
+      stopifnot(identical(returned$source_qa()$status, "blocked"),
+                !isTRUE(returned$config()$source_qa_passed))
+      returned$set_qa_channels(index$channels, returned$data()$data_signature)
+      session$flushReact()
+      stopifnot(isTRUE(returned$config()$source_qa_passed))
+    }
   })
 }
 
 run_setup_upload_fixture()
+run_setup_upload_fixture(mismatch = TRUE)
 cat("SETUP_MODULE_UPLOAD_OK\n")

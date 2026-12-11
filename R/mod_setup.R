@@ -49,6 +49,9 @@ mod_setup_server <- function(id, performance_cache = NULL, operation_status = NU
     
     mi_building    <- reactiveVal(FALSE)
     mi_signature   <- reactiveVal(NULL)
+    source_qa_result <- reactiveVal(NULL)
+    source_qa_signature <- reactiveVal(NULL)
+    source_qa_channels <- reactiveVal(NULL)
     upd_processing <- reactiveVal(FALSE)
     build_period_preset <- reactiveVal("last52")
     controller_context <- list(
@@ -56,7 +59,10 @@ mod_setup_server <- function(id, performance_cache = NULL, operation_status = NU
       ns = ns, rv = rv, performance_cache = performance_cache,
       operation_status = operation_status, mi_building = mi_building,
       mi_signature = mi_signature, upd_processing = upd_processing,
-      build_period_preset = build_period_preset
+      build_period_preset = build_period_preset,
+      source_qa_result = source_qa_result,
+      source_qa_signature = source_qa_signature,
+      source_qa_channels = source_qa_channels
     )
     
     register_setup_contracts(controller_context)
@@ -71,6 +77,7 @@ mod_setup_server <- function(id, performance_cache = NULL, operation_status = NU
     
     # Build the Media Variable Index from the current files and raw Details.
     register_setup_media_index_ui(controller_context)
+    register_setup_source_qa(controller_context)
     
     output$custom_dates_ui <- renderUI({
       req(input$period_preset == "custom",
@@ -274,12 +281,21 @@ mod_setup_server <- function(id, performance_cache = NULL, operation_status = NU
              weight_variable_name = input$weight_variable_name %||% "",
              weight_variable_smart_filter = weight_smart_enabled(),
              required_ready = required_files_ready(),
+             source_qa_passed = identical(mode, "build") && required_files_ready() &&
+               identical(source_qa_result()$status, "passed") &&
+               !is.null(rv$media_index) &&
+               identical(source_qa_signature(), source_qa_key()),
              roi_optional_missing = is.null(rv$channels_rois),
              file_contracts = rv$file_contracts,
              cross_file_warnings = rv$cross_file_warnings,
              app_mode          = mode)
       }),
       media_index       = reactive(rv$media_index),
+      source_qa = reactive(source_qa_result()),
+      set_qa_channels = function(channels, data_signature) {
+        source_qa_channels(list(channels = channels, data_signature = data_signature))
+        invisible(NULL)
+      },
       update_sap        = effective_update_sap,
       schema_metadata   = reactive(rv$schema_metadata),
       validation_status = reactive(rv$validation_status),

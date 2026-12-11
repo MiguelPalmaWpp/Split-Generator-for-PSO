@@ -72,6 +72,7 @@ source_files(c(
   "R/controllers/setup_upload_events.R",
   "R/controllers/setup_model_update.R",
   "R/controllers/setup_media_index_ui.R",
+  "R/controllers/setup_source_qa.R",
   "R/controllers/setup_validation_views.R",
   "R/controllers/channels_audit.R",
   "R/controllers/channels_cards.R",

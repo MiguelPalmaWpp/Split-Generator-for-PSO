@@ -172,6 +172,11 @@ register_process_run_selected <- function(ctx) {
     }, ignoreInit = TRUE)
 
     observeEvent(input$btn_one, {
+      if (identical(config()$source_qa_passed, FALSE)) {
+        showNotification("Source Totals QA must pass in Setup before processing.",
+                         type = "error")
+        return()
+      }
       nm <- req(input$channel_select); req(valid_nm(nm))
       if (start_async_operation(nm, "process-selected", "Process selected channel")) {
         select_modeled_tab()

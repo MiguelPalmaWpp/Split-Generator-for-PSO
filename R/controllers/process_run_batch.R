@@ -4,6 +4,11 @@ register_process_run_batch <- function(ctx) {
   stopifnot(is.list(ctx), is.environment(ctx$scope))
   evalq({
     observeEvent(input$btn_all, {
+      if (identical(config()$source_qa_passed, FALSE)) {
+        showNotification("Source Totals QA must pass in Setup before processing.",
+                         type = "error")
+        return()
+      }
       select_modeled_tab()
       if (isTRUE(is_batch_processing())) {
         showNotification("Processing is already running.", type = "warning"); return()
@@ -227,6 +232,7 @@ register_process_run_batch <- function(ctx) {
     })
 
     observeEvent(input$btn_failed, {
+      if (identical(config()$source_qa_passed, FALSE)) return()
       select_modeled_tab()
       errs <- reactiveValuesToList(process_errors)
       failed <- names(errs)[!vapply(errs, is.null, logical(1))]
@@ -297,6 +303,7 @@ register_process_run_batch <- function(ctx) {
     })
 
     observeEvent(input$btn_changed, {
+      if (identical(config()$source_qa_passed, FALSE)) return()
       select_modeled_tab()
       changed <- stale_names()
       changed <- changed[changed %in% names(channels())]

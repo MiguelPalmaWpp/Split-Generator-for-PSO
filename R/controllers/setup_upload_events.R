@@ -11,9 +11,14 @@ register_setup_upload_events <- function(ctx) {
       })
     }
     
-    # Keep downstream tabs unavailable until the required source files load.
+    # Source totals must pass before the downstream workflow can be opened.
     observe({
-      session$sendCustomMessage("setTabsDisabled", list(disabled = !required_files_ready()))
+      qa <- source_qa_result()
+      ready <- identical(input$app_mode %||% "build", "build") &&
+        required_files_ready() && !is.null(rv$media_index) &&
+        identical(qa$status, "passed") &&
+        identical(source_qa_signature(), source_qa_key())
+      session$sendCustomMessage("setTabsDisabled", list(disabled = !ready))
     })
     
     observeEvent(input$period_preset, {
@@ -59,7 +64,8 @@ register_setup_upload_events <- function(ctx) {
       operation_status$start(
         "setup-upload", "Loading data files",
         c("Inspecting files", "Identifying file types", "Reading data",
-          "Validating contracts", "Building Media Variable Index"),
+          "Validating contracts", "Building Media Variable Index",
+          "Checking source totals"),
         nrow(files), paste0(nrow(files), " file(s) received")
       )
 

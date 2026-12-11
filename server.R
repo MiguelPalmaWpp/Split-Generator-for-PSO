@@ -21,6 +21,12 @@ server <- function(input, output, session) {
     performance_cache = performance_cache
   )
 
+  observe({
+    setup_module$set_qa_channels(
+      channels_module$channels(), setup_module$data()$data_signature
+    )
+  })
+
   # The toolbar imports metadata in two steps: parse/preview, then apply only
   # after the analyst confirms the proposed channel changes.
   splits_metadata_pending <- reactiveVal(NULL)

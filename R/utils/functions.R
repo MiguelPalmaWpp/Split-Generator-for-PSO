@@ -540,6 +540,12 @@ model_details_type_is_modelled <- function(x) {
     !stringr::str_detect(type, "\\bnone\\b")
 }
 
+normalize_model_details_name <- function(x) {
+  out <- stringr::str_squish(trimws(as.character(x)))
+  out <- stringr::str_remove(out, stringr::regex("(_Total)+$", ignore_case = TRUE))
+  stringr::str_to_lower(out)
+}
+
 infer_metric_role <- function(metric = NULL, variable_names = NULL,
                               keyword_dict = MEDIA_KEYWORD_DICT) {
   metric <- stringr::str_to_lower(trimws(as.character(metric %||% character(0))))

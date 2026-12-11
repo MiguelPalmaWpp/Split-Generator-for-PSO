@@ -32,14 +32,9 @@ register_setup_media_index_ui <- function(ctx) {
         if (!is.null(index_issue)) stop(index_issue, call. = FALSE)
         rv$media_index <- mi
         mi_signature(sig)
-        if (identical(operation_status$current_id(), "setup-upload")) {
-          mi_warnings <- unlist(mi$warnings %||% character(0), use.names = FALSE)
-          operation_status$complete(
-            paste0("Files validated and Media Variable Index built with ",
-                   mi$summary$total_channels %||% 0L, " channel(s)."),
-            warnings = mi_warnings
-          )
-        }
+        if (identical(operation_status$current_id(), "setup-upload"))
+          operation_status$update("Checking source totals", 0.90,
+                                  "Comparing modeled Analytical and RAE totals")
         if (mi$summary$total_channels > 0)
           showNotification(paste0("Media Index - ", mi$summary$total_channels,
                                   " channels (", mi$summary$from_vof, " VOF, ",

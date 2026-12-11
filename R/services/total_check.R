@@ -107,6 +107,8 @@ filter_to_analytical_key_domain <- function(data, analytical_keys, key_cols) {
     data = kept %>%
       dplyr::select(-dplyr::all_of(c(normalized_names, ".__in_analytical_domain"))),
     excluded_rows = nrow(excluded),
+    excluded_data = excluded %>%
+      dplyr::select(-dplyr::all_of(c(normalized_names, ".__in_analytical_domain"))),
     excluded_keys = excluded %>%
       dplyr::select(dplyr::all_of(key_cols)) %>%
       dplyr::distinct()
@@ -137,10 +139,11 @@ filter_analytical_vof_keys <- function(data, cfg, cross_cols) {
 # Compare exact Analytical keys with filtered RAE and the final modeled splits.
 # Prefer cfg$model_variable; a single exact configured candidate is accepted
 # when that column is absent. Analytical defines dates and valid key values.
-build_canonical_total_check <- function(analytical, all_rags, result, cfg,
+build_canonical_total_check <- function(analytical, all_rags, result = NULL, cfg,
                                         cross_cols,
                                         schema_metadata = NULL,
-                                        tolerance = 0.01) {
+                                        tolerance = 0.01,
+                                        source_only = FALSE) {
   empty_result <- function(status, message, diagnostics = list(),
                            stage_counts = data.frame(),
                            applied_filters = character(0),
@@ -184,6 +187,11 @@ build_canonical_total_check <- function(analytical, all_rags, result, cfg,
     model_contract_candidates %in% names(analytical)
   ]
   configured_model <- cfg$model_variable %||% ""
+  if (source_only && !configured_model %in% names(analytical)) {
+    return(empty_result(
+      "error", "The exact modeled variable is missing from Analytical."
+    ))
+  }
   model_variable <- if (configured_model %in% names(analytical)) {
     configured_model
   } else if (length(exact_model_candidates) == 1L) {
@@ -207,7 +215,7 @@ build_canonical_total_check <- function(analytical, all_rags, result, cfg,
     ))
   }
   cfg$model_variable <- model_variable
-  if (is.null(result) || is.null(result$rag)) {
+  if (!source_only && (is.null(result) || is.null(result$rag))) {
     return(empty_result("error", "The channel has no processed split result."))
   }
 
@@ -270,6 +278,24 @@ build_canonical_total_check <- function(analytical, all_rags, result, cfg,
   # Repeated Analytical totals do not make distinct entities interchangeable.
   replicated_cross_cols <- character(0)
   comparison_cross_cols <- available_cross_cols
+  if (source_only) {
+    candidates <- intersect(
+      schema_metadata$useful_long %||% character(0),
+      intersect(names(analytical_scoped), names(all_rags))
+    )
+    usable <- vapply(candidates, function(dim) {
+      values <- trimws(as.character(analytical_scoped[[dim]]))
+      if (any(is.na(values) | !nzchar(values) |
+              tolower(values) %in% c("total", "all", "none", "n/a"))) {
+        return(FALSE)
+      }
+      grouped <- analytical_scoped %>%
+        dplyr::group_by(dplyr::across(dplyr::all_of(c(available_cross_cols, "Period")))) %>%
+        dplyr::summarise(.__distinct = dplyr::n_distinct(.data[[dim]]), .groups = "drop")
+      any(grouped$.__distinct > 1L)
+    }, logical(1))
+    comparison_cross_cols <- c(comparison_cross_cols, candidates[usable])
+  }
   key_cols <- unique(c(comparison_cross_cols, "Period"))
 
   model_result <- collapse_total_check_source(
@@ -315,6 +341,7 @@ build_canonical_total_check <- function(analytical, all_rags, result, cfg,
       RAEEffectiveTotal = numeric(0),
       .__rae_present = logical(0)
     )
+  extra_rae_side <- rae_side
   if (!nzchar(effective_rae$failure_stage %||% "")) {
     rae_data <- effective_rae$data
     missing_keys <- setdiff(key_cols, names(rae_data))
@@ -332,6 +359,19 @@ build_canonical_total_check <- function(analytical, all_rags, result, cfg,
     domain_result <- filter_to_analytical_key_domain(
       rae_data, analytical_key_domain, key_cols
     )
+    if (source_only && is.data.frame(domain_result$excluded_data) &&
+        nrow(domain_result$excluded_data)) {
+      extra_data <- domain_result$excluded_data
+      extra_data$VariableValue <- suppressWarnings(as.numeric(
+        as.character(extra_data$VariableValue)
+      ))
+      extra_data$VariableValue[is.na(extra_data$VariableValue)] <- 0
+      extra_rae_side <- data.table::as.data.table(extra_data)[
+        , .(RAEEffectiveTotal = sum(VariableValue, na.rm = TRUE)),
+        by = key_cols
+      ] %>% as.data.frame() %>%
+        dplyr::mutate(.__rae_present = TRUE)
+    }
     rae_data <- domain_result$data
     effective_rae$stage_counts <- dplyr::bind_rows(
       effective_rae$stage_counts,
@@ -357,9 +397,7 @@ build_canonical_total_check <- function(analytical, all_rags, result, cfg,
     }
     rae_data$VariableValue <- suppressWarnings(as.numeric(as.character(rae_data$VariableValue)))
     rae_data$VariableValue[is.na(rae_data$VariableValue)] <- 0
-    rae_source_keys <- unique(c(
-      intersect(available_cross_cols, names(rae_data)), "Period"
-    ))
+    rae_source_keys <- key_cols
     rae_by_cross <- data.table::as.data.table(rae_data)[
       , .(.__rae_cross_total = sum(VariableValue, na.rm = TRUE)),
       by = rae_source_keys
@@ -373,6 +411,54 @@ build_canonical_total_check <- function(analytical, all_rags, result, cfg,
       tolerance
     )$data %>%
       dplyr::mutate(.__rae_present = TRUE)
+  }
+
+  if (source_only) {
+    source_detail <- dplyr::full_join(
+      model_side, dplyr::bind_rows(rae_side, extra_rae_side), by = key_cols
+    ) %>%
+      dplyr::mutate(
+        .__model_present = tidyr::replace_na(.__model_present, FALSE),
+        .__rae_present = tidyr::replace_na(.__rae_present, FALSE),
+        ModelTotal = tidyr::replace_na(ModelTotal, 0),
+        RAEEffectiveTotal = tidyr::replace_na(RAEEffectiveTotal, 0),
+        Difference = ModelTotal - RAEEffectiveTotal,
+        Status = dplyr::case_when(
+          !.__model_present &
+            !total_check_values_match(RAEEffectiveTotal, 0, tolerance) ~ "Extra RAE key",
+          !total_check_values_match(ModelTotal, RAEEffectiveTotal, tolerance) ~
+            "Source/Filter mismatch",
+          TRUE ~ "OK"
+        )
+      ) %>%
+      dplyr::arrange(dplyr::across(dplyr::all_of(key_cols)))
+    conflicts <- model_result$conflicting_keys
+    if (conflicts > 0L) {
+      rae_warnings <- c(rae_warnings, paste(conflicts,
+        "Analytical keys have conflicting repeated values."))
+    }
+    mismatch_count <- sum(source_detail$Status != "OK")
+    status <- if (mismatch_count > 0L || conflicts > 0L) "mismatch" else "ok"
+    return(list(
+      status = status,
+      summary = list(status = status, model_variable = model_variable,
+                     modeled_metric = normalize_model_metric(
+                       cfg$modeled_role %||% cfg$model_metric %||% "activity"),
+                     min_period = min_p, max_period = max_p,
+                     keys = nrow(source_detail), mismatches = mismatch_count,
+                     comparison_level = paste(key_cols, collapse = " x ")),
+      detail = source_detail %>% dplyr::select(
+        dplyr::all_of(key_cols), ModelTotal, RAEEffectiveTotal, Difference, Status
+      ),
+      diagnostics = list(analytical_duplicate_keys = model_result$duplicate_keys,
+                         analytical_conflicting_keys = conflicts,
+                         extra_rae_keys = nrow(extra_rae_side),
+                         extra_zero_keys = sum(!source_detail$.__model_present &
+                                                 source_detail$Status == "OK")),
+      stage_counts = effective_rae$stage_counts,
+      applied_filters = effective_rae$applied_filters,
+      warnings = unique(rae_warnings)
+    ))
   }
 
   manifest <- result$split_manifest %||% tibble::tibble()
@@ -542,5 +628,33 @@ build_canonical_total_check <- function(analytical, all_rags, result, cfg,
     stage_counts = effective_rae$stage_counts,
     applied_filters = effective_rae$applied_filters,
     warnings = unique(rae_warnings)
+  )
+}
+
+# Setup uses the same source reconciliation without requiring processed splits.
+# The indexed subset avoids rescanning unrelated VariableName rows per channel.
+build_source_totals_check <- function(analytical, all_rags, cfg, cross_cols,
+                                      schema_metadata = NULL,
+                                      indexed_rags = NULL,
+                                      available_rae_variables = NULL,
+                                      tolerance = 0.01) {
+  source <- all_rags
+  if (!is.null(indexed_rags) && is.data.frame(all_rags) &&
+      "VariableName" %in% names(all_rags)) {
+    available <- available_rae_variables %||%
+      unique(trimws(as.character(all_rags$VariableName)))
+    role_vars <- resolve_role_rae_variables(available, cfg)$modeled
+    role_vars <- expand_analytical_keys_to_variable_names(available, role_vars)
+    if (length(role_vars)) {
+      match_mode <- cfg$varname_match_mode %||%
+        if (identical(cfg$source %||% "", "vof")) "exact" else "prefix"
+      source <- subset_indexed_rae(indexed_rags, role_vars,
+                                   if (identical(match_mode, "exact")) "exact" else "prefix")
+    }
+  }
+  build_canonical_total_check(
+    analytical = analytical, all_rags = source, cfg = cfg,
+    cross_cols = cross_cols, schema_metadata = schema_metadata,
+    tolerance = tolerance, source_only = TRUE
   )
 }

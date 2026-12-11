@@ -19,12 +19,7 @@ build_media_index <- function(main_data, analytical, vof_df, model_details,
   channels <- list()
   connection_rows <- list()
   geo_col  <- cross_cols[1]
-  normalize_model_var <- function(x) {
-    out <- trimws(as.character(x))
-    out <- stringr::str_replace_all(out, "\\s+", " ")
-    out <- stringr::str_remove(out, stringr::regex("(_Total)+$", ignore_case = TRUE))
-    stringr::str_to_lower(out)
-  }
+  normalize_model_var <- normalize_model_details_name
 
   an_geos <- if (!is.null(analytical) && geo_col %in% names(analytical))
     unique(as.character(analytical[[geo_col]])) else character(0)

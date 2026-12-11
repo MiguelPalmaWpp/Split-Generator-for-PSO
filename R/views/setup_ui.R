@@ -66,6 +66,22 @@ build_setup_ui <- function(id) {
     
     uiOutput(ns("validation_card")),
 
+    tags$details(
+      class = "setup-validation-shell setup-source-qa-section",
+      tags$summary(
+        class = "setup-source-qa-toggle",
+        tags$strong("Source Totals QA"),
+        uiOutput(ns("source_qa_collapse_status")),
+        tags$span(class = "setup-source-qa-action",
+                  tags$span(class = "source-qa-toggle-show", "Show details"),
+                  tags$span(class = "source-qa-toggle-hide", "Hide details"))
+      ),
+      div(class = "setup-source-qa-body",
+          uiOutput(ns("source_qa_display")),
+          uiOutput(ns("source_qa_filter_audit")),
+          div(class = "source-qa-table", DT::DTOutput(ns("source_qa_table"))))
+    ),
+
     card(
       class = "global-params-card setup-global-card",
       card_header("Global Parameters"),

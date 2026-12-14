@@ -269,27 +269,14 @@ resolve_role_rae_variables <- function(all_variable_names, cfg) {
     if (!length(includes) || !length(all_vars)) return(character(0))
     expanded <- expand_analytical_keys_to_variable_names(all_vars, includes)
     hits <- all_vars[tolower(all_vars) %in% tolower(expanded)]
-    if (!length(hits) && !identical(cfg$varname_match_mode %||% "exact", "exact")) {
-      hits <- all_vars[vapply(tolower(all_vars), function(vn) {
-        any(startsWith(vn, paste0(tolower(includes), " ")) |
-              startsWith(vn, paste0(tolower(includes), "_")) |
-              vn == tolower(includes))
-      }, logical(1))]
-    }
     unique(hits)
   }
 
-  modeled <- match_includes(
-    cfg$modeled_varname_include %||% cfg$varname_include %||% character(0)
-  )
+  modeled_includes <- cfg$modeled_varname_include %||% character(0)
+  if (!length(modeled_includes)) modeled_includes <- cfg$varname_include %||% character(0)
+  modeled <- match_includes(modeled_includes)
   for_indices <- match_includes(cfg$for_indices_varname_include %||% character(0))
 
-  if (!length(modeled) && length(all_vars)) {
-    role <- normalize_model_metric(cfg$modeled_role %||% cfg$model_metric %||% "activity")
-    kw <- if (identical(role, "spend")) cfg$spend_keyword %||% "Spend"
-    else cfg$activity_keyword %||% "Activity"
-    modeled <- all_vars[grepl(kw, all_vars, ignore.case = TRUE)]
-  }
   for_indices <- setdiff(for_indices, modeled)
   list(modeled = modeled, for_indices = for_indices)
 }
@@ -397,6 +384,12 @@ filter_effective_channel_rae <- function(all_rags, cfg,
   }
   vi <- unique(trimws(as.character(vi)))
   vi <- vi[!is.na(vi) & nzchar(vi)]
+  if (identical(role, "modeled") && !length(vi)) {
+    return(fail(
+      "variable_name", d[0, , drop = FALSE], date_data,
+      "No RAE VariableName directly matches the modeled source configured for this channel."
+    ))
+  }
   if (identical(role, "all") && length(vi) &&
       !length(cfg$modeled_varname_include %||% character(0))) {
     vi <- expand_varname_include_with_spend(
@@ -405,8 +398,9 @@ filter_effective_channel_rae <- function(all_rags, cfg,
   }
   if (length(vi)) {
     vi <- expand_analytical_keys_to_variable_names(available_vars, vi)
-    match_mode <- cfg$varname_match_mode %||%
-      if (identical(cfg$source %||% "", "vof")) "exact" else "prefix"
+    match_mode <- if (identical(role, "modeled")) "exact" else
+      cfg$varname_match_mode %||%
+        if (identical(cfg$source %||% "", "vof")) "exact" else "prefix"
     vn <- trimws(as.character(d$VariableName))
     keep <- if (identical(match_mode, "exact")) {
       tolower(vn) %in% tolower(vi)

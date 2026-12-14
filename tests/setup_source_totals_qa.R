@@ -117,4 +117,40 @@ stopifnot(nrow(overview) == 2L,
           overview$Difference[overview$Channel == "Channel B"] == 0,
           overview$`Periods affected`[overview$Channel == "Channel B"] == 2L)
 
+# A missing modeled source must not borrow another RAE variable with the same metric.
+clicks_rae <- rae
+clicks_rae$VariableName <- "Search Clicks"
+missing_cfg <- cfg
+missing_cfg$source <- "fallback"
+missing_cfg$varname_match_mode <- "prefix"
+missing_cfg$activity_keyword <- "Clicks"
+missing_cfg$varname_include <- "Uline CA Competitor Clicks"
+missing_cfg$modeled_varname_include <- "Uline CA Competitor Clicks"
+stopifnot(length(resolve_role_rae_variables(clicks_rae$VariableName,
+                                            missing_cfg)$modeled) == 0L)
+missing_source <- check(r = clicks_rae, c = missing_cfg)
+stopifnot(identical(missing_source$status, "missing_source"),
+          grepl("Uline CA Competitor Clicks", missing_source$summary$message,
+                fixed = TRUE),
+          nrow(missing_source$detail) == 0L)
+missing_source$channel <- "Uline CA Competitor Clicks"
+missing_overview <- build_source_qa_overview(list(missing_source), "Geography")
+stopifnot(nrow(missing_overview) == 1L,
+          is.na(missing_overview$`Filtered RAE`))
+missing_effective <- filter_effective_channel_rae(
+  clicks_rae, missing_cfg, min_period = min(dates), max_period = max(dates),
+  exact_periods = dates, role = "modeled"
+)
+stopifnot(identical(missing_effective$failure_stage, "variable_name"),
+          nrow(missing_effective$data) == 0L)
+
+direct_cfg <- missing_cfg
+direct_cfg$varname_include <- "Search Clicks"
+direct_cfg$modeled_varname_include <- "Search Clicks"
+extra_clicks <- clicks_rae
+extra_clicks$VariableName <- "Search Clicks Extra"
+extra_clicks$VariableValue <- 999
+stopifnot(identical(check(r = rbind(clicks_rae, extra_clicks),
+                          c = direct_cfg)$status, "ok"))
+
 cat("SETUP_SOURCE_TOTALS_QA_OK\n")

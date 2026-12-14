@@ -1009,6 +1009,11 @@ build_media_index <- function(main_data, analytical, vof_df, model_details,
 
       act_kw <- kw_match[1]
       ch_cfg <- derive_ch_config_fast(col)
+      modeled_source_vars <- resolve_role_rae_variables(
+        all_main_vn,
+        list(modeled_varname_include = ch_cfg$varname_include)
+      )$modeled
+      connection_status <- if (length(modeled_source_vars)) "Matched" else "Missing RAE"
 
       vi_broad <- trimws(stringr::str_remove(
         ch_cfg$varname_include,
@@ -1086,11 +1091,11 @@ build_media_index <- function(main_data, analytical, vof_df, model_details,
         sub_channel       = "",
         effect            = "",
         connection_source = "Fallback",
-        connection_status = "Matched",
+        connection_status = connection_status,
         matched_analytical_cols = col,
-        source_variable_names_rae = varname_include,
+        source_variable_names_rae = unique(c(modeled_source_vars, for_indices_vars)),
         source_base_variables = source_base_from_analytical(col),
-        activity_source_variables_rae = varname_include[grepl(act_kw, varname_include, ignore.case = TRUE)],
+        activity_source_variables_rae = modeled_source_vars,
         spend_source_variables_rae = for_indices_vars,
         activity_rows = NA_integer_,
         spend_rows = NA_integer_,
@@ -1102,7 +1107,7 @@ build_media_index <- function(main_data, analytical, vof_df, model_details,
         MainModelVariableName = col,
         AnalyticalVariableName = col,
         ModelDetailsVariableName = if (normalize_model_var(col) %in% in_model_norm) col else "",
-        SourceVariableNameRAE = paste(varname_include, collapse = " | "),
+        SourceVariableNameRAE = paste(unique(c(modeled_source_vars, for_indices_vars)), collapse = " | "),
         MediaChannel = "",
         SubChannel = "",
         Effect = "",
@@ -1113,7 +1118,7 @@ build_media_index <- function(main_data, analytical, vof_df, model_details,
         GeographyRule = "All",
         UsefulLongitudinalFilters = "",
         ConnectionSource = "Fallback",
-        ConnectionStatus = "Matched"
+        ConnectionStatus = connection_status
       )
     }
   }

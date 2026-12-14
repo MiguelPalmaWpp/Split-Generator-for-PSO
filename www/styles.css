@@ -5265,6 +5265,12 @@ font-weight: 700;
   color: #23764b;
 }
 
+.source-qa-overview.has-missing-source .source-qa-status {
+  border-color: #e5ca8f;
+  background: #fff8e9;
+  color: #916014;
+}
+
 .source-qa-heading-copy p {
   margin: 0;
   color: #536a7e;
@@ -5280,7 +5286,7 @@ font-weight: 700;
 
 .source-qa-metrics {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   padding: 16px 0;
   border-bottom: 1px solid #e2e8ee;
 }

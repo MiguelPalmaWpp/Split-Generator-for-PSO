@@ -3,13 +3,16 @@
 build_source_qa_overview <- function(checks, cross_cols) {
   rows <- lapply(checks, function(check) {
     if (identical(check$status, "ok")) return(NULL)
-    if (identical(check$status, "error")) {
+    if (check$status %in% c("error", "missing_source")) {
       return(data.frame(
         Channel = check$channel, Analytical = NA_real_,
         `Filtered RAE` = NA_real_, Difference = NA_real_,
         `Periods affected` = NA_integer_,
-        Diagnosis = paste0("Validation error: ",
-                           check$summary$message %||% "Source comparison failed."),
+        Diagnosis = if (identical(check$status, "missing_source"))
+          check$summary$message else paste0(
+            "Validation error: ",
+            check$summary$message %||% "Source comparison failed."
+          ),
         check.names = FALSE
       ))
     }
@@ -52,6 +55,19 @@ build_source_qa_overview <- function(checks, cross_cols) {
                "Difference", "Periods affected", "Diagnosis"), drop = FALSE]
 }
 
+# Only modeled rows with an explicit non-Linear, non-Log curve enter source QA.
+source_qa_eligible_names <- function(details) {
+  required <- c("VariableName", "Type", "FunctionForm")
+  if (!is.data.frame(details) || !all(required %in% names(details))) {
+    return(character(0))
+  }
+  form <- trimws(as.character(details$FunctionForm))
+  eligible <- model_details_type_is_modelled(details$Type) %in% TRUE &
+    !is.na(form) & nzchar(form) &
+    !grepl("linear|log", form, ignore.case = TRUE)
+  unique(normalize_model_details_name(details$VariableName[eligible]))
+}
+
 register_setup_source_qa <- function(ctx) {
   stopifnot(is.list(ctx), is.environment(ctx$scope))
   evalq({
@@ -72,12 +88,7 @@ register_setup_source_qa <- function(ctx) {
       mi <- rv$media_index
       if (is.null(mi)) return(list())
       base <- mi$channels %||% list()
-      details <- rv$details_raw
-      if (is.null(details) ||
-          !all(c("VariableName", "Type") %in% names(details))) return(list())
-      active <- normalize_model_details_name(details$VariableName[
-        model_details_type_is_modelled(details$Type) %in% TRUE
-      ])
+      active <- source_qa_eligible_names(rv$details_raw)
       base <- base[normalize_model_details_name(names(base)) %in% active]
       override <- source_qa_channels()
       if (is.null(override) ||
@@ -104,11 +115,13 @@ register_setup_source_qa <- function(ctx) {
         unlist(rv$media_index$warnings %||% character(0), use.names = FALSE),
         if (result$blocked > 0L) paste(result$blocked, "channel(s) have source total differences."),
         if (result$errors > 0L) paste(result$errors, "channel(s) could not be compared."),
-        if (result$total == 0L) "No active IN/FIXED channels were available for source QA."
+        if (result$missing > 0L) paste(result$missing,
+                                      "channel(s) have no direct RAE source; this alone does not block processing.")
       )
       operation_status$complete(
-        paste(result$passed, "of", result$total,
-              "modeled channels passed source totals QA."),
+        if (result$total == 0L) "No eligible channels require source totals QA."
+        else paste(result$passed, "of", result$total,
+                   "eligible channels passed source totals QA."),
         warnings = warnings
       )
     }
@@ -175,9 +188,11 @@ register_setup_source_qa <- function(ctx) {
       names(checks) <- names(channels)
       detail <- dplyr::bind_rows(lapply(checks, function(check) {
         filters <- paste(check$applied_filters %||% character(0), collapse = " | ")
-        if (identical(check$status, "error")) {
+        if (check$status %in% c("error", "missing_source")) {
           return(data.frame(
-            Channel = check$channel, Status = "Error",
+            Channel = check$channel,
+            Status = if (identical(check$status, "missing_source"))
+              "Missing RAE source" else "Error",
             Issue = check$summary$message %||% "Source comparison failed.",
             Filters = filters, stringsAsFactors = FALSE
           ))
@@ -199,11 +214,12 @@ register_setup_source_qa <- function(ctx) {
       }))
       blocked <- sum(vapply(checks, function(x) identical(x$status, "mismatch"), logical(1)))
       errors <- sum(vapply(checks, function(x) identical(x$status, "error"), logical(1)))
+      missing <- sum(vapply(checks, function(x) identical(x$status, "missing_source"), logical(1)))
       result <- list(
-        status = if (!length(checks) || blocked > 0L || errors > 0L) "blocked" else "passed",
+        status = if (blocked > 0L || errors > 0L) "blocked" else "passed",
         total = length(checks),
-        passed = length(checks) - blocked - errors,
-        blocked = blocked, errors = errors,
+        passed = length(checks) - blocked - errors - missing,
+        blocked = blocked, errors = errors, missing = missing,
         keys = sum(vapply(checks, function(x) x$summary$keys %||% 0L, numeric(1))),
         mismatches = sum(vapply(checks, function(x) x$summary$mismatches %||% 0L, numeric(1))),
         extra_zero_keys = sum(vapply(checks, function(x)
@@ -228,8 +244,14 @@ register_setup_source_qa <- function(ctx) {
                          "Checking source totals"))
       }
       if (identical(result$status, "passed")) {
-        return(tags$span(class = "setup-source-qa-status is-passed",
-                         paste(result$passed, "channels verified")))
+        return(tags$span(
+          class = paste("setup-source-qa-status",
+                        if (result$missing > 0L) "is-review" else "is-passed"),
+          if (result$total == 0L) "No eligible channels"
+          else if (result$missing > 0L)
+            paste(result$passed, "verified |", result$missing, "missing RAE")
+          else paste(result$passed, "channels verified")
+        ))
       }
       tags$span(class = "setup-source-qa-status is-review",
                 paste(result$blocked + result$errors, "channels need review"))
@@ -251,14 +273,26 @@ register_setup_source_qa <- function(ctx) {
             tags$strong(value), tags$span(label))
       }
       div(
-        class = paste("source-qa-overview", if (passed) "is-passed" else "is-blocked"),
+        class = paste("source-qa-overview",
+                      if (passed) "is-passed" else "is-blocked",
+                      if (result$missing > 0L) "has-missing-source"),
         div(class = "source-qa-heading",
             div(class = "source-qa-heading-copy",
                 div(class = "source-qa-title-row",
                     tags$span(class = "source-qa-status",
-                              if (passed) "Verified" else "Review required"),
-                    tags$strong(if (passed) "Source totals match" else "Source totals need review")),
-                tags$p(if (passed)
+                              if (result$total == 0L) "Not applicable"
+                              else if (passed && result$missing > 0L) "Partial"
+                              else if (passed) "Verified" else "Review required"),
+                    tags$strong(if (result$total == 0L) "No source QA required"
+                                else if (passed && result$missing > 0L)
+                                  "Source QA completed with gaps"
+                                else if (passed) "Source totals match"
+                                else "Source totals need review")),
+                tags$p(if (result$total == 0L)
+                  "No IN/FIXED channels have an eligible FunctionForm."
+                  else if (passed && result$missing > 0L)
+                  "Missing RAE sources were not compared and do not block processing."
+                  else if (passed)
                   "Analytical and filtered RAE totals match across modeled channels."
                   else "Channels and Process are paused until these differences are resolved.")),
             tags$span(class = "source-qa-elapsed",
@@ -267,9 +301,12 @@ register_setup_source_qa <- function(ctx) {
             metric(result$passed, "Passed", "is-good"),
             metric(result$blocked, "Channels to review", if (result$blocked) "is-review"),
             metric(result$errors, "Validation errors", if (result$errors) "is-error"),
+            metric(result$missing, "Missing RAE", if (result$missing) "is-review"),
             metric(format(result$mismatches, big.mark = ","), "Key differences",
                    if (result$mismatches) "is-review"),
             metric(format(result$keys, big.mark = ","), "Keys checked")),
+        tags$p(class = "source-qa-note",
+               "Scope: IN/FIXED channels with a non-Linear, non-Log FunctionForm."),
         if (result$extra_zero_keys > 0L)
           tags$p(class = "source-qa-note",
                  paste(result$extra_zero_keys,
@@ -297,7 +334,8 @@ register_setup_source_qa <- function(ctx) {
         overview <- build_source_qa_overview(result$checks, rv$cross_cols %||% "Geography")
         tagList(tags$strong("Cross-section totals"),
                 tags$span(paste(format(nrow(overview), big.mark = ","),
-                                "groups to review across", result$blocked + result$errors,
+                                "groups to inspect across",
+                                result$blocked + result$errors + result$missing,
                                 "channels")))
       } else {
         count <- sum(result$detail$Channel == selected, na.rm = TRUE)

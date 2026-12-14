@@ -639,17 +639,38 @@ build_source_totals_check <- function(analytical, all_rags, cfg, cross_cols,
                                       available_rae_variables = NULL,
                                       tolerance = 0.01) {
   source <- all_rags
-  if (!is.null(indexed_rags) && is.data.frame(all_rags) &&
-      "VariableName" %in% names(all_rags)) {
+  configured_model <- cfg$model_variable %||% ""
+  if (is.data.frame(analytical) && length(configured_model) == 1L &&
+      nzchar(configured_model) &&
+      all(c("Period", configured_model) %in% names(analytical)) &&
+      is.data.frame(all_rags) && "VariableName" %in% names(all_rags)) {
     available <- available_rae_variables %||%
       unique(trimws(as.character(all_rags$VariableName)))
     role_vars <- resolve_role_rae_variables(available, cfg)$modeled
+    if (!length(role_vars)) {
+      expected <- cfg$modeled_varname_include %||% character(0)
+      if (!length(expected)) expected <- cfg$varname_include %||% character(0)
+      expected <- unique(trimws(as.character(expected)))
+      expected <- expected[!is.na(expected) & nzchar(expected)]
+      message <- paste0(
+        "No direct RAE VariableName match for the modeled source",
+        if (length(expected)) paste0(": ", paste(expected, collapse = ", ")) else "",
+        "."
+      )
+      return(list(
+        status = "missing_source",
+        summary = list(status = "missing_source", message = message,
+                       model_variable = configured_model,
+                       keys = 0L, mismatches = 0L),
+        detail = tibble::tibble(),
+        diagnostics = list(expected_rae_variables = expected),
+        stage_counts = data.frame(), applied_filters = character(0),
+        warnings = message
+      ))
+    }
     role_vars <- expand_analytical_keys_to_variable_names(available, role_vars)
-    if (length(role_vars)) {
-      match_mode <- cfg$varname_match_mode %||%
-        if (identical(cfg$source %||% "", "vof")) "exact" else "prefix"
-      source <- subset_indexed_rae(indexed_rags, role_vars,
-                                   if (identical(match_mode, "exact")) "exact" else "prefix")
+    if (!is.null(indexed_rags)) {
+      source <- subset_indexed_rae(indexed_rags, role_vars, "exact")
     }
   }
   build_canonical_total_check(

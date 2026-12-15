@@ -4,6 +4,27 @@
 register_setup_file_intake <- function(ctx) {
   stopifnot(is.list(ctx), is.environment(ctx$scope))
   evalq({
+    source_staging_dir <- tempfile("saga_uploaded_sources_")
+    dir.create(source_staging_dir, recursive = TRUE)
+    session$onSessionEnded(function() {
+      unlink(source_staging_dir, recursive = TRUE, force = TRUE)
+    })
+
+    stage_source_original <- function(kind, file_row) {
+      if (is.null(file_row$datapath) || !file.exists(file_row$datapath)) {
+        stop("The uploaded source file is no longer available.", call. = FALSE)
+      }
+      ext <- tools::file_ext(file_row$name)
+      staged_path <- tempfile(
+        pattern = paste0(kind, "_"), tmpdir = source_staging_dir,
+        fileext = if (nzchar(ext)) paste0(".", ext) else ""
+      )
+      if (!file.copy(file_row$datapath, staged_path, overwrite = FALSE)) {
+        stop("The original uploaded file could not be preserved.", call. = FALSE)
+      }
+      list(path = staged_path, name = basename(file_row$name))
+    }
+
     loaded_file_contract_text <- function(kind) {
       contract <- rv$file_contracts[[kind]]
       if (is.null(contract)) return("")
@@ -178,6 +199,11 @@ register_setup_file_intake <- function(ctx) {
     }
 
     clear_base_file <- function(kind) {
+      previous_source <- rv$source_files[[kind]]
+      if (!is.null(previous_source$path)) unlink(previous_source$path)
+      source_files <- rv$source_files
+      source_files[[kind]] <- NULL
+      rv$source_files <- source_files
       switch(kind,
              main = {
                rv$main_data <- NULL
@@ -239,6 +265,100 @@ register_setup_file_intake <- function(ctx) {
         "details-contract:missing"
       }
       pso_cache_key("setup-files", pieces, rv$file_signatures, details_contract)
+    }
+
+    restore_setup_snapshot <- function(snapshot) {
+      source <- snapshot$data
+      required <- c("all_rags", "analytical", "vof_data", "details_raw")
+      if (!is.list(source) || !all(required %in% names(source)) ||
+          !all(vapply(source[required], is.data.frame, logical(1)))) {
+        stop("The session package is missing a required source table.", call. = FALSE)
+      }
+      prepared_rae <- clean_data_columns(source$all_rags)
+      prepared_rae_index <- build_indexed_rae(prepared_rae)
+      prepared_analytical <- tibble::as_tibble(source$analytical)
+      prepared_details <- tibble::as_tibble(source$details_raw)
+      prepared_schema <- source$schema_metadata %||% build_schema_metadata(
+        prepared_analytical, infer_schema(prepared_analytical)
+      )
+      prepared_cross_cols <- source$cross_cols %||%
+        prepared_schema$xs_dims %||% auto_detect_cross_cols(prepared_analytical)
+      prepared_dates <- prepared_analytical %>%
+        dplyr::distinct(Period) %>% dplyr::arrange(Period)
+      prepared_rois <- source$channels_rois
+      prepared_media_index <- build_media_index(
+        main_data = prepared_rae,
+        analytical = prepared_analytical,
+        vof_df = source$vof_data,
+        model_details = prepared_details,
+        channels_rois = prepared_rois,
+        cross_cols = prepared_cross_cols,
+        schema_metadata = prepared_schema
+      )
+      index_issue <- validate_media_index_result(prepared_media_index)
+      if (!is.null(index_issue)) stop(index_issue, call. = FALSE)
+      pso_cache_reset(performance_cache)
+      rv$main_data <- prepared_rae
+      rv$main_data_indexed <- prepared_rae_index
+      rv$analytical <- prepared_analytical
+      rv$dates_df <- prepared_dates
+      rv$vof_data <- source$vof_data
+      rv$details_raw <- prepared_details
+      rv$details <- rv$details_raw %>%
+        dplyr::filter(!stringr::str_detect(stringr::str_to_lower(trimws(Type)), "none"))
+      rv$channels_rois <- prepared_rois
+      rv$schema_metadata <- prepared_schema
+      rv$cross_cols <- prepared_cross_cols
+      rv$analytical_rag <- rv$analytical %>%
+        dplyr::distinct(dplyr::across(dplyr::any_of(c(rv$cross_cols, "Period"))))
+      rv$media_index <- prepared_media_index
+      rv$validation_status <- "pending"
+      rv$update_zip <- NULL
+      rv$update_sap <- list()
+      rv$update_zip_name <- ""
+      rv$past_analytical_splits <- NULL
+      rv$past_side_mapping <- NULL
+      rv$mainvars_mapping <- NULL
+      reset_update_outputs()
+      rv$file_meta <- list()
+      rv$file_signatures <- list()
+      rv$file_contracts <- list()
+      source_map <- list(main = rv$main_data, analytical = rv$analytical,
+                         vof = rv$vof_data, details = rv$details_raw,
+                         rois = rv$channels_rois)
+      for (kind in names(source_map)) {
+        value <- source_map[[kind]]
+        if (is.null(value)) next
+        rv$file_meta[[kind]] <- list(
+          name = paste0("Restored ", base_file_labels[[kind]]),
+          size = NA_real_, rows = nrow(value), cols = ncol(value),
+          loaded_at = format(Sys.time(), "%Y-%m-%d %H:%M"), source = "restored package"
+        )
+        rv$file_signatures[[kind]] <- data_signature(value)
+        rv$file_contracts[[kind]] <- list(status = "passed", rule = "Validated session snapshot")
+      }
+      mi_signature(media_index_signature())
+      cfg <- snapshot$config %||% list()
+      updateTextInput(session, "app_mode", value = "build")
+      bslib::nav_select("setup_workflow_tab", "build", session = session)
+      updateTextInput(session, "update_label", value = cfg$update_label %||% "")
+      updateSelectizeInput(session, "weight_variable_name",
+                           selected = cfg$weight_variable_name %||% "")
+      if ((cfg$period_preset %||% "all") %in% c("last52", "last13", "all", "custom")) {
+        updateRadioButtons(session, "period_preset", selected = cfg$period_preset)
+        if (identical(cfg$period_preset, "custom")) {
+          if (!is.null(cfg$start_report_date)) {
+            updateDateInput(session, "start_report_date", value = cfg$start_report_date)
+          }
+          if (!is.null(cfg$end_report_date)) {
+            updateDateInput(session, "end_report_date", value = cfg$end_report_date)
+          }
+        }
+      }
+      source_qa_result(NULL)
+      source_qa_signature(NULL)
+      source_qa_channels(NULL)
+      invisible(TRUE)
     }
 
     # Load the RAE source once, then publish both the untouched table and its
@@ -409,28 +529,28 @@ register_setup_file_intake <- function(ctx) {
 
     load_rois_base <- function(file_row, preloaded = NULL, source = "manual") {
       ext <- tolower(tools::file_ext(file_row$name))
-      rv$channels_rois <- preloaded %||% {
+      rois <- preloaded %||% {
         if (ext %in% c("xlsx", "xls"))
           readxl::read_excel(file_row$datapath)
         else
           data.table::fread(file_row$datapath, data.table = FALSE, showProgress = FALSE)
       }
-      rv$channels_rois <- clean_data_columns(rv$channels_rois)
-      sig <- validate_rois_signature(rv$channels_rois)
+      rois <- clean_data_columns(rois)
+      sig <- validate_rois_signature(rois)
       if (!isTRUE(sig$ok)) {
-        rv$channels_rois <- NULL
         showNotification(sig$reason, type = "error", duration = 10)
         return(FALSE)
       }
+      rv$channels_rois <- rois
       if (!is.null(rv$main_data)) {
-        roi_cols <- names(rv$channels_rois)[
-          stringr::str_detect(names(rv$channels_rois), stringr::regex("\\bROI\\b|ROI", ignore_case = TRUE))
+        roi_cols <- names(rois)[
+          stringr::str_detect(names(rois), stringr::regex("\\bROI\\b|ROI", ignore_case = TRUE))
         ]
         supported_meta <- c("MainModelVariableName", "Channel", "Geography",
                             "Sourced VariableName", "VariableSplit", "SplitOrder", roi_cols)
-        candidate_keys <- setdiff(names(rv$channels_rois), supported_meta)
+        candidate_keys <- setdiff(names(rois), supported_meta)
         unknown_keys <- setdiff(candidate_keys, names(rv$main_data))
-        unknown_keys <- unknown_keys[!vapply(rv$channels_rois[unknown_keys], is.numeric, logical(1))]
+        unknown_keys <- unknown_keys[!vapply(rois[unknown_keys], is.numeric, logical(1))]
         if (length(unknown_keys)) {
           showNotification(
             paste0("ROI key column(s) not found in RAE and ignored: ",
@@ -440,10 +560,10 @@ register_setup_file_intake <- function(ctx) {
           )
         }
       }
-      set_file_meta("rois", file_row, nrow(rv$channels_rois), ncol(rv$channels_rois), source,
+      set_file_meta("rois", file_row, nrow(rois), ncol(rois), source,
                     rule = sig$reason)
       if (!identical(source, "batch")) {
-        showNotification(paste0("ROIs loaded - ", nrow(rv$channels_rois), " rows"),
+        showNotification(paste0("ROIs loaded - ", nrow(rois), " rows"),
                          type = "message", duration = 4)
       }
       TRUE
@@ -517,13 +637,29 @@ register_setup_file_intake <- function(ctx) {
     }
 
     load_base_by_kind <- function(kind, file_row, preloaded = NULL, source = "manual") {
-      switch(kind,
-             main       = load_main_base(file_row, preloaded, source),
-             analytical = load_analytical_base(file_row, preloaded, source),
-             vof        = load_vof_base(file_row, preloaded, source),
-             details    = load_details_base(file_row, preloaded, source),
-             rois       = load_rois_base(file_row, preloaded, source),
-             FALSE)
+      if (!kind %in% base_file_kinds) return(FALSE)
+      staged <- stage_source_original(kind, file_row)
+      loaded <- tryCatch(switch(kind,
+        main       = load_main_base(file_row, preloaded, source),
+        analytical = load_analytical_base(file_row, preloaded, source),
+        vof        = load_vof_base(file_row, preloaded, source),
+        details    = load_details_base(file_row, preloaded, source),
+        rois       = load_rois_base(file_row, preloaded, source),
+        FALSE
+      ), error = function(e) {
+        unlink(staged$path)
+        stop(e)
+      })
+      if (!isTRUE(loaded)) {
+        unlink(staged$path)
+        return(FALSE)
+      }
+      source_files <- rv$source_files
+      previous <- source_files[[kind]]
+      source_files[[kind]] <- staged
+      rv$source_files <- source_files
+      if (!is.null(previous$path)) unlink(previous$path)
+      TRUE
     }
 
     # Shared entry point for single-file uploads. Detection and validation

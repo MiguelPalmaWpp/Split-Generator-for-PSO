@@ -11,6 +11,7 @@ mod_export_server <- function(id, results, data, config, channels,
                               clean_results = reactive(list()),
                               process_qa = reactive(list()),
                               result_versions = reactive(list()),
+                              process_diagnostics = reactive(list()),
                               performance_cache = NULL,
                               operation_status = NULL) {
   moduleServer(id, function(input, output, session) {
@@ -22,7 +23,11 @@ mod_export_server <- function(id, results, data, config, channels,
       side_mapping = "Side Model Mapping.csv",
       seed_indices = "Seed For Indices.csv",
       split_composition = "Split Composition.csv",
-      channel_config = "Splits Metadata.csv"
+      channel_config = "Splits Metadata.csv",
+      session_snapshot = SAGA_SESSION_SNAPSHOT_FILE,
+      package_manifest = SAGA_SESSION_MANIFEST_FILE,
+      inputs_bundle = SAGA_INPUTS_BUNDLE_FILE,
+      inputs_manifest = SAGA_INPUTS_MANIFEST_FILE
     )
     scwa_flags <- reactiveVal(setNames(logical(0), character(0)))
     scwa_channel_cache <- reactiveValues(keys = character(0), values = list())
@@ -31,6 +36,7 @@ mod_export_server <- function(id, results, data, config, channels,
       data = data, config = config, channels = channels, results = results,
       clean_results = clean_results, process_qa = process_qa,
       result_versions = result_versions, performance_cache = performance_cache,
+      process_diagnostics = process_diagnostics,
       operation_status = operation_status, scwa_flags = scwa_flags,
       scwa_channel_cache = scwa_channel_cache
     )
@@ -150,6 +156,7 @@ mod_export_server <- function(id, results, data, config, channels,
           channels = ch_list,
           results = res_list,
           clean_results = clean_list,
+          result_versions = result_versions(),
           export_data = export_data,
           channel_summary = channel_items,
           merge_issues = list(count = 0L, names = character(0)),
@@ -370,6 +377,7 @@ mod_export_server <- function(id, results, data, config, channels,
           operation_item("Seed For Indices", "Pending"),
           operation_item("Split Composition", "Pending"),
           operation_item("Splits Metadata", "Pending"),
+          operation_item("Session Snapshot", "Pending"),
           operation_item("ZIP package", "Pending")
         )
         export_warnings <- character(0)
@@ -377,7 +385,7 @@ mod_export_server <- function(id, results, data, config, channels,
           "export-zip", "Preparing export package",
           c("Preparing Analytical Extended", "Building Side Model Mapping",
             "Building Seed For Indices", "Building Split Composition",
-            "Writing Splits Metadata", "Creating ZIP"),
+            "Writing Splits Metadata", "Saving Session Snapshot", "Creating ZIP"),
           length(export_items), "Preparing current processed results"
         )
         on.exit({
@@ -393,6 +401,7 @@ mod_export_server <- function(id, results, data, config, channels,
         dir.create(tmp_dir, showWarnings = FALSE, recursive = TRUE)
         on.exit(unlink(tmp_dir, recursive = TRUE), add = TRUE)
         written <- character(0)
+        input_package <- NULL
 
         snap          <- export_snapshot()
         d_snap        <- snap$data
@@ -459,7 +468,14 @@ mod_export_server <- function(id, results, data, config, channels,
               export_warnings <<- c(export_warnings, "Side Model Mapping had no Activity splits.")
             }
           }, error = \(e) {
-            detail <- pso_public_error(e, "export.side_mapping", "Side Model Mapping could not be created")
+            detail <- if (grepl(
+              "VariableSplit values assigned to multiple MainModelVariableName",
+              conditionMessage(e), fixed = TRUE
+            )) {
+              "Review required: one or more splits map to multiple main variables. Check channel labels and rerun processing."
+            } else {
+              pso_public_error(e, "export.side_mapping", "Side Model Mapping could not be created")
+            }
             set_export_item(2, "Failed", detail)
             export_warnings <<- c(export_warnings, detail)
           })
@@ -526,15 +542,72 @@ mod_export_server <- function(id, results, data, config, channels,
           })
 
           set_export_item(6, "Processing")
+          operation_status$update("Saving Session Snapshot", 0.88,
+                                  "Packaging source tables and processed results", export_items)
+          tryCatch({
+            source_inputs <- d_snap$source_inputs
+            inputs <- list(
+              rae = source_inputs$main,
+              analytical = source_inputs$analytical,
+              vof = source_inputs$vof,
+              model_details = source_inputs$details,
+              rois = source_inputs$rois
+            )
+            input_package <- write_saga_inputs_package(
+              inputs = inputs,
+              source_files = d_snap$source_files %||% list(),
+              directory = tmp_dir
+            )
+            written <- c(written, input_package$files)
+
+            snapshot <- build_saga_session_snapshot(
+              data = d_snap, config = gcfg_snap, channels = channels_snap,
+              results = res_snap, clean_results = clean_snap,
+              process_state = list(
+                result_versions = snap$result_versions %||% list(),
+                qa_status = process_qa(),
+                diagnostics = process_diagnostics()
+              )
+            )
+            snapshot_path <- file.path(tmp_dir, export_file_names$session_snapshot)
+            saveRDS(snapshot, snapshot_path, version = 3)
+            written <- c(written, snapshot_path)
+            manifest <- data.frame(
+              Artifact = c(export_file_names$session_snapshot,
+                           export_file_names$inputs_bundle),
+              MD5 = c(unname(tools::md5sum(snapshot_path)),
+                      input_package$bundle_md5),
+              SchemaVersion = rep(SAGA_PACKAGE_SCHEMA_VERSION, 2L),
+              stringsAsFactors = FALSE
+            )
+            manifest_path <- file.path(tmp_dir, export_file_names$package_manifest)
+            readr::write_csv(manifest, manifest_path)
+            written <- c(written, manifest_path)
+            set_export_item(6, "Created", paste(length(channels_snap), "channels"))
+          }, error = \(e) {
+            detail <- pso_public_error(e, "export.session_snapshot",
+                                       "Complete session snapshot could not be created")
+            set_export_item(6, "Failed", detail)
+            export_warnings <<- c(export_warnings, detail)
+          })
+
+          set_export_item(7, "Processing")
           operation_status$update("Creating ZIP", 0.94,
                                   paste0(length(written), " file(s) ready"), export_items)
         }
 
-        required_names <- export_file_names
+        required_outputs <- export_file_names
         optional_names <- list()
         if (!has_active_merges) {
-          optional_names <- required_names["split_composition"]
-          required_names <- required_names[names(required_names) != "split_composition"]
+          optional_names <- required_outputs["split_composition"]
+          required_outputs <- required_outputs[names(required_outputs) != "split_composition"]
+        }
+        required_names <- unname(unlist(required_outputs))
+        if (!is.null(input_package)) {
+          root_path <- normalizePath(tmp_dir, winslash = "/")
+          input_paths <- normalizePath(input_package$files, winslash = "/")
+          input_relative <- substring(input_paths, nchar(root_path) + 2L)
+          required_names <- unique(c(required_names, input_relative))
         }
         package_check <- validate_export_package(written, required_names, tmp_dir,
                                                  optional_names)
@@ -542,7 +615,7 @@ mod_export_server <- function(id, results, data, config, channels,
           identical(item$status, "Failed")
         }, export_items), function(item) item$name, character(1))
         if (!isTRUE(package_check$ok) || length(failed_outputs)) {
-          set_export_item(6, "Failed", "Export outputs are incomplete")
+          set_export_item(7, "Failed", "Export outputs are incomplete")
           operation_status$fail(
             "Export package is incomplete. No ZIP was downloaded.",
             paste(c(package_check$missing, package_check$unavailable,
@@ -553,9 +626,12 @@ mod_export_server <- function(id, results, data, config, channels,
         }
         zip_ok <- tryCatch({
           archive <- file.path(tmp_dir, "export.zip")
-          zip::zipr(zipfile = archive, files = basename(written), root = tmp_dir)
+          relative_written <- substring(normalizePath(written, winslash = "/"),
+                                        nchar(normalizePath(tmp_dir, winslash = "/")) + 2L)
+          zip::zipr(zipfile = archive, files = relative_written, root = tmp_dir,
+                    mode = "mirror", include_directories = FALSE)
           archive_files <- zip::zip_list(archive)$filename
-          if (!setequal(archive_files, basename(written)) ||
+          if (!setequal(archive_files, relative_written) ||
               length(archive_files) != length(written)) {
             stop("ZIP contents do not match the required export files.")
           }
@@ -565,14 +641,14 @@ mod_export_server <- function(id, results, data, config, channels,
           TRUE
         }, error = function(e) {
             detail <- pso_public_error(e, "export.zip", "ZIP package could not be created")
-            set_export_item(6, "Failed", detail)
+            set_export_item(7, "Failed", detail)
             operation_status$fail("ZIP package could not be created.",
                                   conditionMessage(e), export_items)
             FALSE
         })
         if (!isTRUE(zip_ok)) stop(shiny::safeError("ZIP package could not be created."))
         if (isTRUE(zip_ok)) {
-          set_export_item(6, "Created", paste0(length(written), " file(s) packaged"))
+          set_export_item(7, "Created", paste0(length(written), " file(s) packaged"))
           operation_status$complete(
             paste0("Export package created with ", length(written), " file(s)."),
             warnings = export_warnings, items = export_items, auto_close_ms = 3000L

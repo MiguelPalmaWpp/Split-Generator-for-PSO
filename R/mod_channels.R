@@ -24,7 +24,6 @@ mod_channels_server <- function(id, data, media_index, config = reactive(list())
       available_channels = list(),
       selected           = NULL
     )
-    
     dirty_channels <- reactiveValues()
     pending_delete <- reactiveVal(NULL)
     breaks_enabled <- reactiveVal(FALSE)
@@ -631,6 +630,23 @@ mod_channels_server <- function(id, data, media_index, config = reactive(list())
       }),
       update_merges = function(nm, merges) {
         rv$channels[[nm]]$saved_merges <- merges
+      },
+      restore_channels = function(channels) {
+        mi <- media_index()
+        if (is.null(mi) || !length(mi$channels)) {
+          stop("The restored Media Variable Index is not ready.", call. = FALSE)
+        }
+        sync_channels_to_media_index(mi, notify = FALSE)
+        restored_names <- unique(c(names(mi$channels), names(channels)))
+        rv$channels <- lapply(restored_names, function(nm) {
+          channels[[nm]] %||% rv$channels[[nm]] %||% mi$channels[[nm]]
+        })
+        names(rv$channels) <- restored_names
+        rv$selected <- restored_names[1L] %||% NULL
+        for (nm in ls(dirty_channels, all.names = TRUE)) dirty_channels[[nm]] <- NULL
+        clear_preview_caches(cards = TRUE)
+        clear_manager_channel_cache()
+        invisible(TRUE)
       }
     )
   })

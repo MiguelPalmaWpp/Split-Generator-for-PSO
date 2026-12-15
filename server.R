@@ -181,6 +181,7 @@ server <- function(input, output, session) {
     channels      = channels_module$channels,
     process_qa    = process_module$qa_status,
     result_versions = process_module$result_versions,
+    process_diagnostics = process_module$process_diagnostics,
     performance_cache = performance_cache,
     operation_status = operation_status
   )

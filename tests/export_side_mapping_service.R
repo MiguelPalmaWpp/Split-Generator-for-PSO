@@ -52,4 +52,13 @@ stopifnot(
   identical(fallback$MainModelVariableName, "Model_Total")
 )
 
+collision <- tryCatch(build_side_mapping_export_data(
+  list(A = list(side_mapping = tibble::tibble(
+    VariableSplit = "Shared", MainModelVariableName = "Model_A")),
+  B = list(side_mapping = tibble::tibble(
+    VariableSplit = "Shared", MainModelVariableName = "Model_B"))),
+  list(A = list(model_variable = "Model_A"), B = list(model_variable = "Model_B"))
+), error = identity)
+stopifnot(inherits(collision, "error"), grepl("multiple MainModelVariableName", conditionMessage(collision)))
+
 cat("EXPORT_SIDE_MAPPING_SERVICE_OK\n")

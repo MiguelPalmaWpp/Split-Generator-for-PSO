@@ -47,5 +47,34 @@ hydrated <- hydrate_sap_variable_split(
   tibble::tibble(VariableSplit = c("Model_A", "Model_B"))
 )
 stopifnot(identical(hydrated$VariableSplit, "Model_A"))
+halo_plan <- upgrade_halo_sap_plan(
+  data.frame(VariableSplit = "Split_Q1", MergeName = "Combined"),
+  list(halo_label = "Halo"),
+  data.frame(VariableSplit = c("Split_Q1|Halo", "Split_Q2|Halo"))
+)
+stopifnot(
+  identical(halo_plan$VariableSplit, "Split_Q1|Halo"),
+  identical(halo_plan$MergeName, "Combined|Halo"),
+  identical(build_split_period_suffix("Q3", halo_label = "Halo"), "Q3|Halo"),
+  identical(build_split_period_suffix("Q3", halo_label = "Direct"), "Q3")
+)
+manifest_input <- data.frame(
+  VariableName = c("Search Clicks", "Search Cost"),
+  SplitName = c("CampaignA", "CampaignA"),
+  .__role = c("modeled", "for_indices"),
+  .__pair_key = c("pair1", "pair1"), .__split_key = c("split1", "split1"),
+  Period = as.Date(c("2024-01-01", "2024-01-01")), Campaign = "CampaignA"
+)
+MEDIA_KEYWORD_DICT <- list(activity = c("Clicks"), spend = c("Cost"))
+halo_manifest <- build_role_split_manifest(
+  manifest_input,
+  list(split_columns = c("VariableName", "Campaign"), halo_label = "Halo"),
+  "Q3", as.Date("2024-01-01"), as.Date("2024-01-01")
+)
+stopifnot(
+  setequal(halo_manifest$Role, c("modeled", "for_indices")),
+  all(halo_manifest$VariableSplit == "CampaignA_Q3|Halo"),
+  all(halo_manifest$PairStatus == c("Matched", "Counterpart"))
+)
 
 cat("SAP_SERVICE_OK\n")

@@ -264,7 +264,7 @@ register_setup_validation_views <- function(ctx) {
     output$validation_card <- renderUI({
       state <- validation_view_state()
       severity <- state$severity
-      is_open <- !identical(severity, "ok")
+      is_open <- identical(severity, "blocker")
       title <- if (severity == "ok") "Validation OK"
       else if (state$rois_missing && state$base_ready) "ROIs by Channel missing"
       else if (severity == "warning") "Warnings found"

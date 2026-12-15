@@ -13,6 +13,13 @@ run_export_package_test <- function() {
 
   stopifnot(validate_export_package(files, required, directory)$ok)
   stopifnot(validate_export_package(files, as.list(required), directory)$ok)
+  nested_dir <- file.path(directory, "Inputs")
+  dir.create(nested_dir)
+  bundle <- file.path(nested_dir, "SAGA Inputs.RData")
+  writeLines("bundle", bundle)
+  nested_required <- c(required, inputs = "Inputs/SAGA Inputs.RData")
+  stopifnot(validate_export_package(c(files, bundle), nested_required, directory)$ok)
+  stopifnot(!validate_export_package(c(files, bundle), required, directory)$ok)
   optional <- c(composition = "Composition.csv")
   stopifnot(validate_export_package(files, required, directory, optional)$ok)
   stopifnot(!validate_export_package(files, c(required, optional), directory)$ok)

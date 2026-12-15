@@ -78,7 +78,7 @@ export_channels_csv <- function(channels, global_config = NULL) {
   columns <- c(
     "ConfigVersion", "Channel", "RecordType", "ModelVariable", "SplitOrder",
     "ActivityKeyword", "SpendKeyword", "ModelMetric", "VarNameInclude",
-    "MinPeriod", "MaxPeriod", "UpdateLabel", "TimeBreakLabel", "GeoLabel",
+    "MinPeriod", "MaxPeriod", "UpdateLabel", "TimeBreakLabel", "GeoLabel", "HaloLabel",
     "BreakDefaultSeparator", "BreakDimension", "BreakSeparator", "BreakPartCount",
     part_cols, "BreakMissingPartValue", "RenameSource", "RenameAlias",
     "VariableSplit", "MergeName", "MergeOrder"
@@ -95,7 +95,7 @@ export_channels_csv <- function(channels, global_config = NULL) {
   for (nm in names(channels)) {
     cfg <- channels[[nm]]
     add_row(list(
-      ConfigVersion = "3", Channel = nm, RecordType = "Channel",
+      ConfigVersion = "4", Channel = nm, RecordType = "Channel",
       ModelVariable = cfg$model_variable %||% "",
       SplitOrder = paste(cfg$split_columns %||% character(0), collapse = "|"),
       ActivityKeyword = cfg$activity_keyword %||% "",
@@ -106,13 +106,14 @@ export_channels_csv <- function(channels, global_config = NULL) {
       UpdateLabel = global_config$update_label %||% "",
       TimeBreakLabel = cfg$time_break_label %||% "",
       GeoLabel = normalize_geo_label(cfg$geo_label %||% ""),
+      HaloLabel = if (identical(tolower(trimws(as.character(cfg$halo_label %||% ""))), "halo")) "Halo" else "",
       BreakDefaultSeparator = cfg$break_default_separator %||% " - ",
       BreakMissingPartValue = canonical_break_missing_part_value()
     ))
     for (b in cfg$dimension_breaks %||% list()) {
       parts <- as.character(b$names %||% character(0))
       values <- list(
-        ConfigVersion = "3", Channel = nm, RecordType = "Break",
+        ConfigVersion = "4", Channel = nm, RecordType = "Break",
         BreakDimension = b$column %||% "", BreakSeparator = b$separator %||% " - ",
         BreakPartCount = as.character(b$n_parts %||% length(parts)),
         BreakMissingPartValue = canonical_break_missing_part_value()
@@ -121,14 +122,14 @@ export_channels_csv <- function(channels, global_config = NULL) {
       add_row(values)
     }
     for (als in cfg$dimension_aliases %||% list()) {
-      add_row(list(ConfigVersion = "3", Channel = nm, RecordType = "Rename",
+      add_row(list(ConfigVersion = "4", Channel = nm, RecordType = "Rename",
                    RenameSource = als$source %||% "", RenameAlias = als$alias %||% ""))
     }
     for (m in cfg$saved_merges %||% list()) {
       if (!isTRUE(m$active)) next
       components <- unlist(m$merged, use.names = FALSE)
       for (i in seq_along(components)) {
-        add_row(list(ConfigVersion = "3", Channel = nm, RecordType = "SAP",
+        add_row(list(ConfigVersion = "4", Channel = nm, RecordType = "SAP",
                      ModelMetric = m$metric %||% "", VariableSplit = components[[i]],
                      MergeName = m$new_name %||% "", MergeOrder = as.character(i)))
       }
@@ -256,10 +257,11 @@ export_splits_metadata_csv <- function(channels, global_config = NULL) {
       geo_label_token <- function(x) {
         grepl("^GeoLabel\\d+$", x, ignore.case = TRUE)
       }
+      halo_label_token <- function(x) identical(tolower(x), "halo")
 
       out <- character(0)
       for (tok in tokens) {
-        if ((time_break_token(tok) || geo_label_token(tok)) && length(out) > 0) {
+        if ((time_break_token(tok) || geo_label_token(tok) || halo_label_token(tok)) && length(out) > 0) {
           out[length(out)] <- paste0(out[length(out)], "|", tok)
         } else {
           out <- c(out, tok)
@@ -343,6 +345,12 @@ export_splits_metadata_csv <- function(channels, global_config = NULL) {
       if ("GeoLabel" %in% names(row)) {
         gl <- normalize_geo_label(row$GeoLabel[[1]] %||% "")
         cfg$geo_label <- gl
+      }
+      if ("HaloLabel" %in% names(row)) {
+        hl <- trimws(as.character(row$HaloLabel[[1]] %||% ""))
+        cfg$legacy_halo_label <- if (!is.na(hl)) hl else ""
+        if (!identical(cfg$source %||% "", "vof"))
+          cfg$halo_label <- if (!is.na(hl) && identical(tolower(hl), "halo")) "Halo" else ""
       }
       missing_value <- if ("BreakMissingPartValue" %in% names(row)) {
         trimws(as.character(row$BreakMissingPartValue[[1]] %||% ""))

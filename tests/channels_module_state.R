@@ -55,6 +55,13 @@ shiny::testServer(mod_channels_server, args = list(
   session$flushReact()
   stopifnot(identical(names(returned$channels()), channel_name))
 
+  restored_channel <- returned$channels()[[channel_name]]
+  restored_channel$geo_label <- "Restored Geography Label"
+  returned$restore_channels(setNames(list(restored_channel), channel_name))
+  session$flushReact()
+  stopifnot(identical(returned$channels()[[channel_name]]$geo_label,
+                      "Restored Geography Label"))
+
   session$setInputs(ch_mgr_remove = channel_name)
   session$flushReact()
   stopifnot(length(returned$channels()) == 0L)

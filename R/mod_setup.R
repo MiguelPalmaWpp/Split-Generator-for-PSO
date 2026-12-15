@@ -41,6 +41,7 @@ mod_setup_server <- function(id, performance_cache = NULL, operation_status = NU
       side_mapping_nonfocus  = NULL,
       update_status          = "pending",
       file_meta              = list(),
+      source_files           = list(),
       file_signatures        = list(),
       file_contracts         = list(),
       cross_file_warnings    = list(),
@@ -70,6 +71,7 @@ mod_setup_server <- function(id, performance_cache = NULL, operation_status = NU
     register_setup_file_intake(controller_context)
 
     register_setup_upload_events(controller_context)
+    register_setup_session_restore(controller_context)
     
     # Model Update combines current-period data with prior splits and resolves
     # naming conflicts before producing the combined Analytical dataset.
@@ -250,6 +252,14 @@ mod_setup_server <- function(id, performance_cache = NULL, operation_status = NU
         list(
           all_rags              = rv$main_data,
           all_rags_indexed      = rv$main_data_indexed,
+          source_inputs         = list(
+            main = rv$main_data,
+            analytical = rv$analytical,
+            vof = rv$vof_data,
+            details = rv$details_raw,
+            rois = rv$channels_rois
+          ),
+          source_files          = rv$source_files,
           data_signature        = media_index_signature(),
           analytical            = if (mode == "update" && !is.null(rv$analytical_combined))
             rv$analytical_combined else rv$analytical,

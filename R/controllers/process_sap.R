@@ -13,6 +13,22 @@ register_process_sap <- function(ctx) {
         plan,
         tryCatch(isolate(current_model_data()), error = function(e) NULL)
       )
+      ambiguous_legacy <- attr(plan, "ambiguous_legacy_splits") %||% character(0)
+      if (length(ambiguous_legacy)) {
+        showNotification(
+          paste0(
+            "SAP needs review: legacy Split name(s) match multiple current splits. ",
+            "Use VariableSplit to identify them explicitly. Examples: ",
+            paste(utils::head(ambiguous_legacy, 3L), collapse = " | ")
+          ),
+          type = "error", duration = 12
+        )
+        return()
+      }
+      plan <- upgrade_halo_sap_plan(
+        plan, channels()[[input$channel_select]],
+        tryCatch(isolate(current_model_data()), error = function(e) NULL)
+      )
       names(plan) <- sub("^\ufeff", "", names(plan))
       names(plan) <- sub("^<U\\+FEFF>", "", names(plan))
       names(plan) <- sub("^Ã¯\\.\\.", "", names(plan))
@@ -62,6 +78,10 @@ register_process_sap <- function(ctx) {
       withProgress(message = "Applying Splits Aggregation Plan...", value = 0, {
         for (i in seq_along(groups)) {
           grp        <- groups[[i]]; merge_name <- names(groups)[i]
+          if (identical(cfg$halo_label %||% "", "Halo") &&
+              !grepl("(^|\\|)Halo($|\\|)", merge_name)) {
+            merge_name <- paste0(merge_name, "|Halo")
+          }
           incProgress(1 / length(groups))
           selected_splits <- unique(trimws(as.character(grp$VariableSplit)))
           selected_splits <- selected_splits[nzchar(selected_splits)]
@@ -94,10 +114,16 @@ register_process_sap <- function(ctx) {
 
           spend_splits   <- if (identical(merge_metric, "spend")) selected_splits else
             str_replace_all(selected_splits, regex(act_kw, ignore_case = TRUE), spend_kw)
+          halo_suffix <- if (identical(cfg$halo_label %||% "", "Halo")) "|Halo" else ""
+          merge_base_name <- if (nzchar(halo_suffix)) {
+            sub("\\|Halo$", "", merge_name)
+          } else merge_name
           new_spend_name <- if (identical(merge_metric, "spend")) merge_name else
-            str_replace_all(merge_name, regex(act_kw, ignore_case = TRUE), spend_kw)
-          if (new_spend_name == merge_name && !identical(merge_metric, "spend"))
-            new_spend_name <- paste0(merge_name, "_", spend_kw)
+            str_replace_all(merge_base_name, regex(act_kw, ignore_case = TRUE), spend_kw)
+          if (new_spend_name == merge_base_name && !identical(merge_metric, "spend"))
+            new_spend_name <- paste0(merge_base_name, "_", spend_kw)
+          if (nzchar(halo_suffix) && !identical(merge_metric, "spend"))
+            new_spend_name <- paste0(new_spend_name, halo_suffix)
           cost_splits <- if (!is.null(res$cost_diagnoses) &&
                              "VariableSplit" %in% names(res$cost_diagnoses))
             res$cost_diagnoses$VariableSplit else character(0)

@@ -84,16 +84,13 @@ register_export_scwa <- function(ctx) {
         return(div(class = "scwa-card scwa-card-empty",
                    div(class = "scwa-card-head",
                        div(class = "card-header-inner",
-                           icon("wand-magic-sparkles", class = "icon-blue-sm"),
                            tags$strong("Splits Composition Workaround (SCWA)"))),
                    div(class = "scwa-empty",
-                       icon("code-branch", class = "scwa-empty-icon"),
                        tags$span("No focus merges available for workaround review."))))
       }
 
       if (!nzchar(current_channel)) {
         rows_ui <- div(class = "scwa-empty scwa-empty-compact",
-                       icon("circle-info", class = "scwa-empty-icon"),
                        tags$span("Select a channel to load workaround review."))
         n_merges <- 0L
         n_marked <- 0L
@@ -138,19 +135,23 @@ register_export_scwa <- function(ctx) {
           tags$details(class = "scwa-row",
             tags$summary(class = "scwa-summary",
               div(class = "scwa-main",
-                  tags$span("+", class = "scwa-expand"),
-                  tags$span(row$MergedSplitName, class = "scwa-merge-name"),
+                  tags$span(row$MergedSplitName, class = "scwa-merge-name",
+                            title = row$MergedSplitName),
                   tags$span(paste(row$Channel, row$MainModelVariableName, sep = " | "),
-                            class = "scwa-merge-meta")),
+                            class = "scwa-merge-meta",
+                            title = paste(row$Channel, row$MainModelVariableName, sep = " | ")),
+                  tags$span(class = "scwa-disclosure")),
               div(class = "scwa-metrics",
-                  tags$span(class = "scwa-pill", paste0(row$NumberOfSplits, " splits")),
-                  tags$span(class = "scwa-metric",
+                  tags$span(class = "scwa-metric scwa-split-count",
+                            tags$strong(row$NumberOfSplits),
+                            tags$small(" splits")),
+                  tags$span(class = "scwa-metric scwa-activity",
                             tags$strong(format(round(row$TotalActivity, 2), big.mark = ",")),
-                            tags$small(" Activity")),
-                  tags$span(class = "scwa-metric",
+                            tags$small("Activity")),
+                  tags$span(class = "scwa-metric scwa-spend",
                             tags$strong(format(round(row$TotalSpend, 2), big.mark = ",")),
-                            tags$small(" Spend")),
-                  tags$label(class = "scwa-check",
+                            tags$small("Spend"))),
+              tags$label(class = "scwa-check",
                     tags$input(
                       type = "checkbox",
                       checked = if (isTRUE(row$SCWA)) "checked" else NULL,
@@ -162,7 +163,7 @@ register_export_scwa <- function(ctx) {
                       )
                     ),
                     tags$span("Need workaround")
-                  ))),
+                  )),
             div(class = "scwa-components",
                 div(class = "scwa-components-head",
                     tags$span("Component split"),
@@ -185,7 +186,6 @@ register_export_scwa <- function(ctx) {
       div(class = "scwa-card",
           div(class = "scwa-card-head",
               div(class = "card-header-inner",
-                  icon("wand-magic-sparkles", class = "icon-blue-sm"),
                   tags$strong("Splits Composition Workaround (SCWA)")),
               tags$span(paste0(n_marked, "/", n_merges, " marked"),
                         class = "scwa-count")),
@@ -197,6 +197,7 @@ register_export_scwa <- function(ctx) {
                               width = "100%"))),
           div(class = "scwa-table-head",
               tags$span("Merged split"),
+              tags$span("Merge summary"),
               tags$span("Review")),
           div(class = "scwa-list", rows_ui))
     })

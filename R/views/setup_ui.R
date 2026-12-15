@@ -28,17 +28,32 @@ build_setup_ui <- function(id) {
       class = "setup-files-card setup-files-section", fill = FALSE,
       card_header("Data Files"),
       div(
-        class = "batch-file-card-wrap mb-3",
-        mk_file_card("All", "Base Files", ".csv .zip .RData .xlsx .xls",
-                     div(class = "batch-file-input",
-                         fileInput(
-                           ns("file_base_bundle"),
-                           NULL,
-                           accept = c(".csv", ".zip", ".RData", ".xlsx", ".xls"),
-                           multiple = TRUE,
-                           placeholder = "Select files"
-                         ))),
-        uiOutput(ns("batch_upload_summary"))
+        class = "setup-file-actions-grid mb-3",
+        div(
+          class = "setup-base-files-column",
+          div(
+            class = "batch-file-card-wrap",
+            mk_file_card("All", "Base Files", ".csv .zip .RData .xlsx .xls",
+                         div(class = "batch-file-input",
+                             fileInput(
+                               ns("file_base_bundle"),
+                               NULL,
+                               accept = c(".csv", ".zip", ".RData", ".xlsx", ".xls"),
+                               multiple = TRUE,
+                               placeholder = "Select files"
+                             )))
+          ),
+          uiOutput(ns("batch_upload_summary"))
+        ),
+        div(
+          class = "file-card setup-session-restore-card",
+          div(class = "file-card-header",
+              tags$span("ZIP", class = "file-card-num"),
+              tags$span("Load Previous Session", class = "file-card-title")),
+          tags$span("SAGA export package", class = "file-card-formats"),
+          div(class = "setup-session-restore-input",
+              fileInput(ns("restore_session_zip"), NULL, accept = ".zip"))
+        )
       ),
       layout_columns(
         col_widths = c(4, 4, 4), class = "mb-3",
@@ -61,9 +76,10 @@ build_setup_ui <- function(id) {
                      fileInput(ns("file_rois"),    NULL, accept = c(".csv", ".xlsx")),
                      kind = "rois"),
         div()
-      )
+      ),
+      uiOutput(ns("restore_session_preview"))
     ),
-    
+
     uiOutput(ns("validation_card")),
 
     tags$details(

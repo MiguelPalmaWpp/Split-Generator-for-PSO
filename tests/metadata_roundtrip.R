@@ -15,6 +15,7 @@ cfg <- list(
   split_columns = c("VariableName", "Action", "Partner"),
   activity_keyword = "Impressions", spend_keyword = "Spend",
   model_metric = "activity", varname_include = "Impressions",
+  halo_label = "Halo",
   min_period = as.Date("2023-01-01"), max_period = as.Date("2023-12-31"),
   dimension_breaks = list(list(
     column = "Campaign", separator = " - ", n_parts = 3L,
@@ -30,6 +31,8 @@ metadata <- export_splits_metadata_csv(list(Social = cfg), list(update_label = "
 stopifnot(
   identical(metadata$RecordType, c("Channel", "Break", "Rename", "SAP", "SAP")),
   identical(metadata$BreakSeparator[[2]], " - "),
+  identical(metadata$HaloLabel[[1]], "Halo"),
+  identical(metadata$ConfigVersion, rep("4", nrow(metadata))),
   identical(metadata$VariableSplit[4:5], c("Split_A", "Split_B")),
   !any(c("Type", "Name", "Splits") %in% names(metadata))
 )

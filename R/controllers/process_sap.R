@@ -49,6 +49,20 @@ register_process_sap <- function(ctx) {
                             nzchar(plan$VariableSplit), ]
       if (nrow(plan_active) == 0) return()
 
+      reused_names <- sap_merge_name_collisions(plan_active)
+      if (length(reused_names)) {
+        showNotification(
+          paste0(
+            "SAP upload not applied for ", nm, ". Change the MergeName to a new, unique name; ",
+            length(reused_names), " target(s) reuse a pre-SAP split name: ",
+            paste(utils::head(reused_names, 3L), collapse = " | "),
+            ". Update the SAP file and upload it again. No changes were applied."
+          ),
+          type = "warning", duration = 15
+        )
+        return()
+      }
+
       current_splits <- tryCatch(
         unique(as.character(isolate(current_model_data())$VariableSplit)),
         error = function(e) character(0)

@@ -41,6 +41,18 @@ csv_plan <- read_sap_plan_content(
   "VariableSplit,Campaign,MergeName\nActivity_A,Action,Branding"
 )
 stopifnot(identical(csv_plan$VariableSplit, "Activity_A"))
+self_named_plan <- data.frame(
+  VariableSplit = c("Brand_Desktop", "Brand_Mobile", "Other"),
+  MergeName = c("Brand_Desktop", "Brand_Desktop", "Combined"),
+  stringsAsFactors = FALSE
+)
+stopifnot(identical(
+  sap_merge_name_collisions(self_named_plan), "Brand_Desktop"
+))
+stopifnot(length(sap_merge_name_collisions(data.frame(
+  VariableSplit = c("Source_A", "Source_B"),
+  MergeName = c("Combined", "Combined")
+))) == 0L)
 legacy <- read_sap_plan_content("Split,MergeName\nA,Branding")
 hydrated <- hydrate_sap_variable_split(
   legacy,

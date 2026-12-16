@@ -4,12 +4,13 @@
 # -----------------------------------------------------------------------
 
 # Drop numeric split columns whose entire total is zero after filtering.
-keep_nonzero_cols <- function(df) {
+keep_nonzero_cols <- function(df, keep_cols = character(0)) {
   df   <- as.data.frame(df)
   keep <- vapply(df, function(col) {
     if (!is.numeric(col)) return(TRUE)
     sum(col, na.rm = TRUE) != 0
   }, logical(1))
+  keep <- keep | names(df) %in% as.character(keep_cols %||% character(0))
   df[, keep, drop = FALSE]
 }
 
@@ -1451,7 +1452,10 @@ process_channel <- function(all_rags,
 
  # Non-focus slice
     nf_raw <- as.data.frame(d_wide[d_wide$Period < start_d, ])
-    nf     <- keep_nonzero_cols(nf_raw)
+    expected_nonfocus_splits <- unique(as.character(split_manifest$SplitName[
+      split_manifest$PeriodScope == "nonfocus"
+    ]))
+    nf     <- keep_nonzero_cols(nf_raw, keep_cols = expected_nonfocus_splits)
 
     if (ncol(nf) > 1) {
       split_cols_nf <- setdiff(names(nf), id_protect)
@@ -1485,7 +1489,10 @@ process_channel <- function(all_rags,
  # Focus slice
     fc_raw <- as.data.frame(
       d_wide[d_wide$Period >= start_d & d_wide$Period <= end_d, ])
-    fc <- keep_nonzero_cols(fc_raw)
+    expected_focus_splits <- unique(as.character(split_manifest$SplitName[
+      split_manifest$PeriodScope == "focus"
+    ]))
+    fc <- keep_nonzero_cols(fc_raw, keep_cols = expected_focus_splits)
 
     if (ncol(fc) > 1) {
       split_cols_fc <- setdiff(names(fc), id_protect)

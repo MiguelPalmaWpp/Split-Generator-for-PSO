@@ -1,6 +1,30 @@
 # Build Analytical Extended from source columns and prepared channel snapshots.
 # Include original pre-SAP components and final aggregates once each; do not
 # emit intermediate aggregation levels. CSV and RData use this same result.
+export_saved_merge_targets <- function(cfg) {
+  merges <- cfg$saved_merges %||% list()
+  if (is.data.frame(merges)) merges <- split(merges, seq_len(nrow(merges)))
+  if (!is.list(merges) || !length(merges)) return(character(0))
+
+  targets <- unlist(lapply(merges, function(merge) {
+    if (!is.list(merge) ||
+        !(isTRUE(merge$active) || isTRUE(merge$enabled) || isTRUE(merge$checked))) {
+      return(character(0))
+    }
+    unlist(merge[c("new_name", "new_spend_name", "new_activity_name")],
+           use.names = FALSE)
+  }), use.names = FALSE)
+  targets <- trimws(as.character(targets))
+  unique(targets[!is.na(targets) & nzchar(targets)])
+}
+
+export_split_output_names <- function(split_names, occupied_names, channel_name) {
+  split_names <- as.character(split_names)
+  collision <- !is.na(split_names) & split_names %in% occupied_names
+  split_names[collision] <- paste0(split_names[collision], "_", channel_name)
+  split_names
+}
+
 build_analytical_extended_data <- function(d, res_list, channels_list, gcfg,
                                            schema_metadata = NULL,
                                            export_data = NULL) {
@@ -92,6 +116,7 @@ build_analytical_extended_data <- function(d, res_list, channels_list, gcfg,
     pre_cols <- unique(as.character(pre_cols))
     final_for_indices <- unique(as.character(final_for_indices))
     pre_for_indices <- unique(as.character(pre_for_indices))
+    merge_targets <- export_saved_merge_targets(channels_list[[channel_name]] %||% list())
     final_cols <- final_cols[!is.na(final_cols) & nzchar(final_cols)]
     pre_cols <- pre_cols[!is.na(pre_cols) & nzchar(pre_cols)]
     final_for_indices <- final_for_indices[
@@ -104,16 +129,21 @@ build_analytical_extended_data <- function(d, res_list, channels_list, gcfg,
 
     clean_rag <- channel_snapshot$clean$rag %||% result_item$rag
     result <- join_split_columns(result, clean_rag, pre_cols, channel_name)
-    result <- join_split_columns(
-      result, result_item$rag, setdiff(final_cols, pre_cols), channel_name
-    )
+    final_cols_to_join <- unique(c(
+      setdiff(final_cols, pre_cols),
+      intersect(final_cols, merge_targets)
+    ))
+    result <- join_split_columns(result, result_item$rag, final_cols_to_join, channel_name)
     if (!length(pre_for_indices)) pre_for_indices <- final_for_indices
+    final_for_indices_to_join <- unique(c(
+      setdiff(final_for_indices, pre_for_indices),
+      intersect(final_for_indices, merge_targets)
+    ))
     result <- join_split_columns(
       result, clean_rag, pre_for_indices, channel_name
     )
     result <- join_split_columns(
-      result, result_item$rag,
-      setdiff(final_for_indices, pre_for_indices), channel_name
+      result, result_item$rag, final_for_indices_to_join, channel_name
     )
   }
 

@@ -104,6 +104,29 @@ clean_sap_column_names <- function(x) {
   sub("^ÃƒÂ¯\\.\\.", "", x)
 }
 
+# Detect SAP merge targets that reuse one of their pre-merge component names.
+sap_merge_name_collisions <- function(plan) {
+  if (is.null(plan) || !is.data.frame(plan) ||
+      !all(c("VariableSplit", "MergeName") %in% names(plan))) {
+    return(character(0))
+  }
+  split_name <- trimws(as.character(plan$VariableSplit))
+  merge_name <- trimws(as.character(plan$MergeName))
+  keep <- !is.na(split_name) & nzchar(split_name) &
+    !is.na(merge_name) & nzchar(merge_name)
+  if (!any(keep)) return(character(0))
+
+  active <- data.frame(
+    VariableSplit = split_name[keep],
+    MergeName = merge_name[keep],
+    stringsAsFactors = FALSE
+  )
+  targets <- unique(active$MergeName[active$MergeName %in% active$VariableSplit])
+  targets[vapply(targets, function(target) {
+    any(active$MergeName == target & active$VariableSplit == target)
+  }, logical(1))]
+}
+
 # Accept supported SAP and legacy merge-plan file encodings/column names.
 read_sap_plan_content <- function(content) {
   read_attempt <- function(kind) {

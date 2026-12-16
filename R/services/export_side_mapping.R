@@ -82,6 +82,15 @@ build_side_mapping_export_data <- function(res_list, channels_list = list(),
         ) %>%
         dplyr::select(dplyr::all_of(standard_cols))
     }
+
+    pre_splits <- unique(as.character(
+      snapshot_item$pre_act$VariableSplit %||% character(0)
+    ))
+    merge_targets <- export_saved_merge_targets(cfg)
+    rename_targets <- intersect(intersect(out$VariableSplit, pre_splits), merge_targets)
+    out$VariableSplit <- export_split_output_names(
+      out$VariableSplit, rename_targets, channel_name
+    )
     dplyr::select(out, dplyr::all_of(standard_cols))
   }))
   result <- if (length(rows)) dplyr::bind_rows(rows) else NULL

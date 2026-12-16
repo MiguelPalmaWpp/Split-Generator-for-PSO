@@ -19,7 +19,7 @@ Advanced Analytics Colombia / WPP Media
 
 ## Overview
 
-Splits Automation Generator App - SAGA helps analysts transform RAE media data into model-ready Splits for Deep Dives. The app keeps the workflow auditable from upload to export: file validation, VOF/MFF channel detection, split order configuration, dimension breaks, saved merges, processing diagnostics, stale result detection, and final ZIP packaging. Export packages preserve a versioned session snapshot; Setup opens package contents in an isolated, read-only browser and never replaces the active project.
+Splits Automation Generator App - SAGA helps analysts transform RAE media data into model-ready Splits for Deep Dives. The app keeps the workflow auditable from upload to export: file validation, VOF/MFF channel detection, split order configuration, dimension breaks, saved merges, processing diagnostics, stale result detection, and final ZIP packaging. Complete export packages preserve source tables, channel configuration, processed results, and diagnostics; Setup can restore that session after confirmation.
 
 It supports two operating modes:
 
@@ -384,11 +384,12 @@ compatibility. Session metadata and the consolidated source tables stay inside
 backward-compatible with schema v1/v2 snapshots and legacy results ZIPs. When
 an older ZIP contains all four original inputs under `Inputs/`, Setup reads
 those files as tables; when it contains `SAGA Inputs.RData`, Setup reads the
-tables from its `SAGA_Inputs` object. Both forms remain read-only. Split
+tables from its `SAGA_Inputs` object. Complete v1/v2/v3 session packages show
+a confirmation before replacing the active project with their sources,
+channels, results, and diagnostics. Legacy result-only packages remain
+read-only because they do not contain a complete saved session. Split
 Composition is omitted when there are no active SAP merges; if merges are
-active, its absence blocks the download. Setup opens new, v1, and legacy ZIPs
-in a read-only browser. ZIP contents never replace or modify the active
-session. No `qa_report.csv` is generated.
+active, its absence blocks the download. No `qa_report.csv` is generated.
 
 If an older results ZIP has no source inputs, Setup does not open its contents.
 It shows a `Legacy format detected` notice explaining that an `Inputs/` folder

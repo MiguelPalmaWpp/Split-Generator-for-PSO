@@ -275,7 +275,7 @@ mod_channels_server <- function(id, data, media_index, config = reactive(list())
     rois_signature <- reactive({
       rois <- rois_clean()
       if (is.null(rois)) return("no-rois")
-      paste(nrow(rois), paste(names(rois), collapse = "|"), sep = "::")
+      data_signature(rois)
     })
     ch_search_term <- shiny::debounce(
       reactive(trimws(input$ch_search %||% "")),
@@ -637,9 +637,14 @@ mod_channels_server <- function(id, data, media_index, config = reactive(list())
           stop("The restored Media Variable Index is not ready.", call. = FALSE)
         }
         sync_channels_to_media_index(mi, notify = FALSE)
-        restored_names <- unique(c(names(mi$channels), names(channels)))
+        restored_names <- names(channels)
+        if (is.null(restored_names) || !length(restored_names) ||
+            anyNA(restored_names) || any(!nzchar(restored_names)) ||
+            anyDuplicated(restored_names)) {
+          stop("The session snapshot contains an invalid channel list.", call. = FALSE)
+        }
         rv$channels <- lapply(restored_names, function(nm) {
-          channels[[nm]] %||% rv$channels[[nm]] %||% mi$channels[[nm]]
+          channels[[nm]] %||% mi$channels[[nm]]
         })
         names(rv$channels) <- restored_names
         rv$selected <- restored_names[1L] %||% NULL

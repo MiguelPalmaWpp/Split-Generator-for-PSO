@@ -83,4 +83,24 @@ stopifnot(
   any(bad_check$detail$Status == "Processing mismatch")
 )
 
+# A manifest split missing from the processed result is a failed check even
+# when the remaining columns reconcile exactly with Analytical and RAE.
+missing_split_result <- result
+missing_split_result$split_manifest <- rbind(
+  result$split_manifest,
+  data.frame(Role = "modeled", VariableSplit = "MissingModeledSplit")
+)
+missing_split_check <- build_canonical_total_check(
+  analytical, rae, missing_split_result, cfg, "Geography", tolerance = 0.01
+)
+stopifnot(
+  identical(missing_split_check$status, "mismatch"),
+  missing_split_check$summary$mismatches == 1L,
+  missing_split_check$summary$key_mismatches == 0L,
+  missing_split_check$summary$missing_split_columns == 1L,
+  identical(missing_split_check$diagnostics$missing_split_columns,
+            "MissingModeledSplit"),
+  grepl("missing from processed results", missing_split_check$summary$message)
+)
+
 cat("TOTAL_CHECK_SERVICE_OK\n")

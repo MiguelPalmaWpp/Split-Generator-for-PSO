@@ -247,6 +247,9 @@ mod_setup_server <- function(id, performance_cache = NULL, operation_status = NU
     
     # Return the shared data and configuration reactives to the app server.
     list(
+      restore_snapshot = restore_setup_snapshot,
+      restore_requested = reactive(restore_requested()),
+      clear_restore_state = clear_restore_state,
       data = reactive({
         mode <- input$app_mode %||% "build"
         list(

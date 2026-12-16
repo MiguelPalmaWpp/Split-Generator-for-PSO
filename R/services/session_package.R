@@ -160,6 +160,7 @@ inspect_saga_export_zip <- function(path) {
   }
   if (!has_inputs) return(legacy_without_inputs())
   if (!length(manifest_pos)) return(invalid("Session snapshot manifest is missing."))
+  inputs <- NULL
   temp_dir <- tempfile("saga_zip_inspect_")
   dir.create(temp_dir)
   on.exit(unlink(temp_dir, recursive = TRUE), add = TRUE)
@@ -279,6 +280,7 @@ inspect_saga_export_zip <- function(path) {
          !is.data.frame(inputs_env$SAGA_Inputs$rois))) {
       return(invalid("Inputs RData does not contain the required SAGA_Inputs tables."))
     }
+    inputs <- inputs_env$SAGA_Inputs
     utils::unzip(path, files = normalized[inputs_manifest_pos], exdir = temp_dir)
     input_manifest <- tryCatch(utils::read.csv(
       file.path(temp_dir, SAGA_INPUTS_MANIFEST_FILE), stringsAsFactors = FALSE
@@ -348,7 +350,9 @@ inspect_saga_export_zip <- function(path) {
         next
       }
       if (identical(schema_values, SAGA_PACKAGE_SCHEMA_VERSION)) {
-        if (nzchar(row$OriginalName) && basename(row$OriginalName) != row$OriginalName) {
+        original_name <- as.character(row$OriginalName[[1]])
+        if (!is.na(original_name) && nzchar(original_name) &&
+            basename(original_name) != original_name) {
           return(invalid("Inputs manifest contains an invalid original filename."))
         }
         next
@@ -383,7 +387,9 @@ inspect_saga_export_zip <- function(path) {
   clean_names <- names(snapshot$clean_results)
   if (!is.list(snapshot$channels) || !length(snapshot$channels) ||
       is.null(channel_names) || anyNA(channel_names) || any(!nzchar(channel_names)) ||
-      anyDuplicated(channel_names) || !is.list(snapshot$results) ||
+      anyDuplicated(channel_names) ||
+      !all(vapply(snapshot$channels, is.list, logical(1))) ||
+      !is.list(snapshot$results) ||
       is.null(result_names) || anyNA(result_names) || any(!nzchar(result_names)) ||
       anyDuplicated(result_names) || any(!result_names %in% channel_names) ||
       !is.list(snapshot$clean_results) ||
@@ -400,10 +406,10 @@ inspect_saga_export_zip <- function(path) {
   }, logical(1))
   if (any(malformed_result)) return(invalid("Session snapshot contains malformed processed results."))
   list(type = if (snapshot$schema_version == 1L) "snapshot_v1" else "full_session",
-       message = "SAGA package; opens read-only.",
+       message = "SAGA package; ready to restore.",
        entries = normalized, files = normalized, channels = channel_names,
        schema_version = snapshot$schema_version, created_at = snapshot$created_at,
-       snapshot = snapshot)
+       snapshot = snapshot, inputs = inputs)
 }
 
 read_saga_export_zip <- function(path, inspection = inspect_saga_export_zip(path)) {

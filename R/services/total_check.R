@@ -586,12 +586,20 @@ build_canonical_total_check <- function(analytical, all_rags, result = NULL, cfg
       )
     }
   }
-  mismatch_count <- sum(detail$Status != "OK", na.rm = TRUE)
+  key_mismatch_count <- sum(detail$Status != "OK", na.rm = TRUE)
+  missing_split_count <- length(missing_split_cols)
+  mismatch_count <- key_mismatch_count + missing_split_count
   overall_status <- if (mismatch_count == 0L) "ok" else "mismatch"
   message <- if (identical(overall_status, "ok")) {
     paste(format(nrow(detail), big.mark = ","), "keys match across Analytical, effective RAE and processed splits.")
+  } else if (missing_split_count > 0L) {
+    paste0(
+      missing_split_count, " modeled split column(s) are missing from processed results; ",
+      key_mismatch_count, " of ", format(nrow(detail), big.mark = ","),
+      " comparison keys differ."
+    )
   } else {
-    paste(mismatch_count, "of", nrow(detail), "keys require review.")
+    paste(key_mismatch_count, "of", nrow(detail), "keys require review.")
   }
 
   list(
@@ -607,6 +615,8 @@ build_canonical_total_check <- function(analytical, all_rags, result = NULL, cfg
       max_period = max_p,
       keys = nrow(detail),
       mismatches = mismatch_count,
+      key_mismatches = key_mismatch_count,
+      missing_split_columns = missing_split_count,
       comparison_level = paste(key_cols, collapse = " × "),
       source_mismatches = sum(detail$Status == "Source/Filter mismatch"),
       processing_mismatches = sum(detail$Status == "Processing mismatch"),

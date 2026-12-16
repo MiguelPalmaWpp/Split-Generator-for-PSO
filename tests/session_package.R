@@ -109,6 +109,7 @@ run_session_package_test <- function() {
   if (!identical(inspected$type, "full_session")) stop(inspected$message)
   stopifnot(identical(inspected$type, "full_session"),
             identical(inspected$channels, "Channel"),
+            identical(inspected$inputs, inputs),
             identical(inspected$snapshot$process_state$result_versions,
                       c(Channel = 4L)),
             identical(read_saga_export_zip(full_zip)$results$Channel, result),

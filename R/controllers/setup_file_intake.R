@@ -297,6 +297,8 @@ register_setup_file_intake <- function(ctx) {
       )
       index_issue <- validate_media_index_result(prepared_media_index)
       if (!is.null(index_issue)) stop(index_issue, call. = FALSE)
+      old_paths <- vapply(rv$source_files, function(file) file$path %||% "", character(1))
+      unlink(old_paths[nzchar(old_paths)])
       pso_cache_reset(performance_cache)
       rv$main_data <- prepared_rae
       rv$main_data_indexed <- prepared_rae_index
@@ -321,8 +323,11 @@ register_setup_file_intake <- function(ctx) {
       rv$mainvars_mapping <- NULL
       reset_update_outputs()
       rv$file_meta <- list()
+      rv$source_files <- list()
       rv$file_signatures <- list()
       rv$file_contracts <- list()
+      rv$cross_file_warnings <- list()
+      rv$upload_issues <- NULL
       source_map <- list(main = rv$main_data, analytical = rv$analytical,
                          vof = rv$vof_data, details = rv$details_raw,
                          rois = rv$channels_rois)

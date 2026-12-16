@@ -340,19 +340,24 @@ register_channels_audit <- function(ctx) {
 
     # Match ROI rows to the configured model variable and channel context.
     lookup_roi <- function(model_var, fallback = NULL, cfg = NULL) {
+      empty_lookup <- function() list(
+        value = NA_real_, channel = NA_character_,
+        values = data.frame(source = character(0), value = numeric(0),
+                            channel = character(0), geography = character(0))
+      )
       rois <- rois_clean()
       if (is.null(rois) || !"MainModelVariableName" %in% names(rois)) {
-        return(list(value = NA_real_, channel = NA_character_))
+        return(empty_lookup())
       }
 
       candidates <- unique(normalize_model_var(c(model_var, fallback)))
       candidates <- candidates[!is.na(candidates) & nzchar(candidates)]
-      if (!length(candidates)) return(list(value = NA_real_, channel = NA_character_))
+      if (!length(candidates)) return(empty_lookup())
 
       roi_norm <- rois
       roi_norm$.mv_norm <- normalize_model_var(roi_norm$MainModelVariableName)
       rows <- roi_norm[roi_norm$.mv_norm %in% candidates, , drop = FALSE]
-      if (!nrow(rows)) return(list(value = NA_real_, channel = NA_character_))
+      if (!nrow(rows)) return(empty_lookup())
 
       roi_meta <- c("MainModelVariableName", "Channel", "Geography",
                     "Sourced VariableName", "VariableSplit", "SplitOrder")
@@ -402,30 +407,43 @@ register_channels_audit <- function(ctx) {
           ))
         }
       }
-      roi_val <- if (length(roi_num)) {
-        vals <- rows[[roi_num[1]]]
-        vals <- vals[!is.na(vals)]
-        if (length(vals)) mean(vals) else NA_real_
-      } else NA_real_
-
-      roi_channel <- if ("Channel" %in% names(rows)) {
-        vals <- trimws(as.character(rows$Channel))
-        vals <- vals[!is.na(vals) & nzchar(vals)]
-        if (length(vals)) vals[1] else NA_character_
-      } else NA_character_
-
-      list(value = roi_val, channel = roi_channel)
+      if (!length(roi_num)) return(empty_lookup())
+      roi_col <- roi_num[[1]]
+      roi_values <- rows[[roi_col]]
+      if (!is.numeric(roi_values)) {
+        roi_values <- suppressWarnings(as.numeric(
+          gsub("%", "", gsub(",", "", as.character(roi_values)))
+        ))
+      }
+      source_values <- if ("Sourced VariableName" %in% names(rows)) {
+        trimws(as.character(rows[["Sourced VariableName"]]))
+      } else if ("VariableSplit" %in% names(rows)) {
+        trimws(as.character(rows$VariableSplit))
+      } else {
+        rep("ROI", nrow(rows))
+      }
+      channel_values <- if ("Channel" %in% names(rows))
+        trimws(as.character(rows$Channel)) else rep("", nrow(rows))
+      geography_values <- if ("Geography" %in% names(rows))
+        trimws(as.character(rows$Geography)) else rep("", nrow(rows))
+      roi_entries <- data.frame(
+        source = source_values,
+        value = roi_values,
+        channel = channel_values,
+        geography = geography_values,
+        stringsAsFactors = FALSE
+      )
+      roi_entries <- unique(roi_entries[!is.na(roi_entries$value), , drop = FALSE])
+      if (!nrow(roi_entries)) return(empty_lookup())
+      list(value = roi_entries$value[[1]],
+           channel = if (nzchar(roi_entries$channel[[1]]))
+             roi_entries$channel[[1]] else NA_character_,
+           values = roi_entries)
     }
 
-    effective_roi <- function(cfg, fallback = NULL) {
-      stored <- cfg$roi %||% NA_real_
-      resolved <- lookup_roi(cfg$model_variable %||% fallback, fallback, cfg)$value
-      if (!is.na(resolved)) return(resolved)
-      stored
-    }
-
-    effective_roi_cached <- function(nm, cfg) {
+    effective_roi_details_cached <- function(nm, cfg) {
       key <- paste(
+        "roi-details-v2",
         nm %||% "",
         cfg$model_variable %||% "",
         paste(cfg$analytical_varkeys %||% character(0), collapse = "|"),
@@ -435,9 +453,23 @@ register_channels_audit <- function(ctx) {
       )
       cached <- cache_get(channel_roi_cache, key)
       if (!is.null(cached)) return(cached)
-      value <- effective_roi(cfg, nm)
-      cache_set(channel_roi_cache, key, value, max_items = 300L)
-      value
+      details <- lookup_roi(cfg$model_variable %||% nm, nm, cfg)
+      if (!nrow(details$values)) {
+        stored <- suppressWarnings(as.numeric(cfg$roi %||% NA_real_))
+        if (length(stored) && is.finite(stored[[1]])) {
+          details$value <- stored[[1]]
+          details$values <- data.frame(
+            source = "Configured ROI", value = stored[[1]],
+            channel = "", geography = "", stringsAsFactors = FALSE
+          )
+        }
+      }
+      cache_set(channel_roi_cache, key, details, max_items = 300L)
+      details
+    }
+
+    effective_roi_cached <- function(nm, cfg) {
+      effective_roi_details_cached(nm, cfg)$value
     }
     
     get_varname_include_fallback <- function(nm) {

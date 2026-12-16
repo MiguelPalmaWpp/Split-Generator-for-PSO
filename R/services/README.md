@@ -20,7 +20,7 @@ adding a file here does not load it automatically.
 | `total_check.R` | Reconcile the exact Analytical model variable with effective modeled RAE and final modeled splits by Period and cross-sectional keys. | Process diagnostics, Export review |
 | `splits_metadata.R` | Read, normalize, and serialize channel configuration, including older metadata conventions. | Channels, Export |
 | `model_update_zip.R` | Inspect the previous results ZIP, infer update identifiers, and prepare prior SAP/history names. | Model Update |
-| `session_package.R` | Build v2 snapshots and the five-table input bundle; preserve upload checksums; validate v1/v2 and legacy ZIPs; and load their contents for isolated, read-only browsing. | Export, Setup |
+| `session_package.R` | Build versioned session snapshots and the five-table input bundle; preserve checksums; validate package layouts; and expose verified source tables for session restoration. | Export, Setup |
 | `sap.R` | Build and read the Splits Aggregation Plan. `VariableSplit` remains the technical key; dimension columns are informational. | Process |
 | `export_analytical.R` | Assemble Analytical Splits Extended from base and final Modeled and ForIndices columns. | Export |
 | `export_side_mapping.R` | Build Side Model Mapping from processed results and prior non-focus mappings. | Export |
@@ -45,12 +45,12 @@ adding a file here does not load it automatically.
   change that alters filtering needs both processing and reconciliation tests.
 - Export keeps user-facing result files at the ZIP root. `Inputs/` contains
   only the consolidated `SAGA Inputs.RData` and package metadata/manifests;
-  original upload files are not duplicated in the archive. The read-only ZIP
-  browser also parses all four originals from older packages when present, or
-  tables from the `SAGA_Inputs` object in the current RData bundle. Package schema v3
-  keeps the v2 session snapshot's configuration/results/diagnostics separate
-  from source tables. `Split Composition.csv` is optional without active SAP
-  merges. Legacy results and v1/v2 packages remain readable and read-only.
+  original upload files are not duplicated in the archive. Package schema v3
+  keeps the session snapshot's configuration/results/diagnostics separate
+  from source tables. Complete v1/v2/v3 snapshots can replace the active
+  session after confirmation; legacy result-only ZIPs remain available for
+  read-only inspection. `Split Composition.csv` is optional without active
+  SAP merges.
 - Session-owned caches and `mirai` workers do not belong in these services.
   Worker bootstrap in `R/utils/async_processing.R` loads only the helpers
   needed by `process_channel_pipeline(payload)`.

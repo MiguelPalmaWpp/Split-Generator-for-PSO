@@ -103,9 +103,15 @@ mod_export_server <- function(id, results, data, config, channels,
       if (!is.null(cached)) return(cached)
 
       value <- profile_export("snapshot", {
-        res_list <- results()
-        clean_list <- clean_results()
         ch_list <- channels()
+        session_state <- align_export_session_state(
+          channels = ch_list,
+          results = results(),
+          clean_results = clean_results()
+        )
+        req(isTRUE(session_state$ready))
+        res_list <- session_state$results
+        clean_list <- session_state$clean_results
         d <- data()
         gcfg <- config()
 

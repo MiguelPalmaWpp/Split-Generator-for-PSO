@@ -2,6 +2,17 @@
 # Missing, empty, and duplicate files must prevent a successful package.
 source("R/services/export_package.R")
 
+channels <- list(Active = list())
+results <- list(Active = list(rag = data.frame(value = 1)),
+                Removed = list(rag = data.frame(value = 2)))
+clean_results <- list(Active = list(), Removed = list())
+aligned <- align_export_session_state(channels, results, clean_results)
+stopifnot(isTRUE(aligned$ready),
+          identical(names(aligned$results), "Active"),
+          identical(names(aligned$clean_results), "Active"))
+stopifnot(!align_export_session_state(list(), results, clean_results)$ready,
+          !align_export_session_state(channels, unname(results), clean_results)$ready)
+
 run_export_package_test <- function() {
   directory <- tempfile("export-package-test-")
   dir.create(directory)

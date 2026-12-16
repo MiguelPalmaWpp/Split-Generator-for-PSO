@@ -122,14 +122,17 @@ run_setup_upload_fixture <- function(mismatch = FALSE, function_form = "S-Origin
       if (isTRUE(verify_source_lifecycle)) {
         previous_path <- returned$data()$source_files$main$path
         replacement_path <- file.path(root, "rae-replacement.csv")
-        utils::write.csv(rae, replacement_path, row.names = FALSE)
+        replacement_rae <- rae
+        replacement_rae$Geography <- "CA"
+        utils::write.csv(replacement_rae, replacement_path, row.names = FALSE)
         session$setInputs(file_main = upload(replacement_path))
         session$flushReact()
         current_path <- returned$data()$source_files$main$path
         stopifnot(file.exists(current_path), !identical(previous_path, current_path),
                   !file.exists(previous_path),
                   identical(unname(tools::md5sum(current_path)),
-                            unname(tools::md5sum(replacement_path))))
+                            unname(tools::md5sum(replacement_path))),
+                  identical(returned$validation_status(), "red"))
       }
 
       archive_dir <- file.path(root, "legacy-archive")
@@ -153,7 +156,12 @@ run_setup_upload_fixture <- function(mismatch = FALSE, function_form = "S-Origin
       if (isTRUE(verify_source_lifecycle)) {
         session$setInputs(remove_base_file = "main")
         session$flushReact()
-        stopifnot(is.null(returned$data()$source_files$main), !file.exists(current_path))
+        stopifnot(is.null(returned$data()$source_files$main), !file.exists(current_path),
+                  returned$qa_status()$required_loaded == 3L,
+                  !returned$qa_status()$files_ready,
+                  identical(returned$validation_status(), "pending"),
+                  !is.null(output$validation_card),
+                  !is.null(output$file_comparison))
       }
     }
   })

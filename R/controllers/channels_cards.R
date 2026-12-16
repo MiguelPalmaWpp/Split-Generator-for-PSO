@@ -8,8 +8,8 @@ register_channels_cards <- function(ctx) {
       is_dirty <- isTRUE(dirty_channels[[nm]])
       is_vof   <- identical(cfg$source %||% "vof", "vof")
       is_kw    <- identical(cfg$source %||% "", "keyword_fallback")
-      roi_val  <- effective_roi_cached(nm, cfg)
-      has_roi  <- !is.na(roi_val)
+      roi_entries <- effective_roi_details_cached(nm, cfg)$values
+      has_roi <- nrow(roi_entries) > 0L
       n_brk    <- length(cfg$dimension_breaks %||% list())
       n_merges <- sum(vapply(cfg$saved_merges %||% list(), \(m) isTRUE(m$active), logical(1)))
       has_dates <- !is.na(cfg$min_period %||% NA) && !is.na(cfg$max_period %||% NA)
@@ -36,8 +36,17 @@ register_channels_cards <- function(ctx) {
               tags$span(nm, class = "ch-card-name"),
               if (is_dirty) tags$span("\u25CF", class = "ch-card-dirty",
                                       title = "Unsaved changes"),
-              if (has_roi) tags$span(paste0("ROI ", round(roi_val, 1)),
-                                     class = "ch-card-roi"),
+              if (has_roi) lapply(seq_len(nrow(roi_entries)), function(i) {
+                source_label <- roi_entries$source[[i]]
+                context <- c(roi_entries$channel[[i]], roi_entries$geography[[i]])
+                context <- context[!is.na(context) & nzchar(context)]
+                title <- paste(c(source_label, context), collapse = " | ")
+                tags$span(
+                  paste0(source_label, ": ROI ", round(roi_entries$value[[i]], 2)),
+                  class = "ch-card-roi ch-card-roi-source",
+                  title = title
+                )
+              }),
               if (!has_roi) tags$span("No ROI", class = "ch-badge-warn"),
               if (configured) tags$span("Configured", class = "ch-badge-ok"),
               if (n_merges > 0) tags$span(paste0(n_merges, " merges"), class = "ch-badge-info"),
@@ -259,9 +268,12 @@ register_channels_cards <- function(ctx) {
         else "No geography restriction"
       }
       
-      roi_info <- lookup_roi(cfg$model_variable %||% rv$selected, rv$selected, cfg)
-      roi_ch <- roi_info$channel
-      roi_val <- effective_roi_cached(rv$selected, cfg)
+      roi_details <- effective_roi_details_cached(rv$selected, cfg)
+      roi_entries <- roi_details$values
+      roi_channels <- unique(roi_entries$channel[
+        !is.na(roi_entries$channel) & nzchar(roi_entries$channel)
+      ])
+      roi_ch <- if (length(roi_channels)) paste(roi_channels, collapse = ", ") else NA_character_
       
       info_title <- source_label(cfg)
       info_class <- switch(cfg$source %||% "vof",
@@ -360,8 +372,17 @@ register_channels_cards <- function(ctx) {
                               sig <- sub("^exclude:", "exclude ", sig)
                               if (nzchar(sig)) sig else "all"
                             }),
-                if (!is.na(roi_val))
-                  mk_info_row("ROI", format(round(roi_val, 2), big.mark = ",")),
+                if (nrow(roi_entries))
+                  mk_info_row("ROIs", tagList(lapply(seq_len(nrow(roi_entries)), function(i) {
+                    context <- c(roi_entries$channel[[i]], roi_entries$geography[[i]])
+                    context <- context[!is.na(context) & nzchar(context)]
+                    div(
+                      class = "channel-audit-roi-entry",
+                      tags$strong(roi_entries$source[[i]]),
+                      tags$span(format(round(roi_entries$value[[i]], 2), big.mark = ",")),
+                      if (length(context)) tags$small(paste(context, collapse = " | "))
+                    )
+                  }))),
                 mk_info_row("Breaks", audit$n_breaks),
                 if ((cfg$time_break_partition_count %||% 0L) > 0L)
                   mk_info_row("Active time partitions",

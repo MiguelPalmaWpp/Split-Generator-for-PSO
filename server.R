@@ -159,6 +159,48 @@ server <- function(input, output, session) {
     operation_status = operation_status
   )
 
+  observeEvent(setup_module$restore_requested(), {
+    snapshot <- setup_module$restore_requested()
+    req(!is.null(snapshot))
+    tryCatch({
+      operation_status$update(
+        "Loading source data", 0.25,
+        "Installing the saved input tables and rebuilding the Media Variable Index"
+      )
+      setup_module$restore_snapshot(snapshot)
+      operation_status$update(
+        "Restoring channels", 0.55,
+        paste("Loading", length(snapshot$channels), "saved channel configurations")
+      )
+      channels_module$restore_channels(snapshot$channels)
+      operation_status$update(
+        "Restoring processed results", 0.78,
+        paste("Loading", length(snapshot$results), "saved channel results")
+      )
+      process_module$restore_results(snapshot)
+      operation_status$update("Finalizing session", 0.95,
+                               "Refreshing Setup validation and session state")
+      setup_module$clear_restore_state()
+      operation_status$complete(
+        paste0("Session restored: ", length(snapshot$channels),
+               " channels and ", length(snapshot$results), " saved results loaded."),
+        auto_close_ms = 3000L
+      )
+      showNotification(
+        paste0("Session restored: ", length(snapshot$channels),
+               " channels and ", length(snapshot$results), " saved results loaded."),
+        type = "message", duration = 6
+      )
+    }, error = function(e) {
+      setup_module$clear_restore_state()
+      public_error <- pso_public_error(
+        e, "session.restore", "The previous session could not be restored."
+      )
+      operation_status$fail("The previous session could not be restored.", public_error)
+      showNotification(public_error, type = "error", duration = 10)
+    })
+  }, ignoreInit = TRUE)
+
   observe({
     qa <- process_module$qa_status()
     if (is.null(qa) || !length(channels_module$channels())) return()
@@ -181,6 +223,7 @@ server <- function(input, output, session) {
     channels      = channels_module$channels,
     process_qa    = process_module$qa_status,
     result_versions = process_module$result_versions,
+    process_diagnostics = process_module$process_diagnostics,
     performance_cache = performance_cache,
     operation_status = operation_status
   )

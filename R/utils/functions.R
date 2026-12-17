@@ -411,14 +411,16 @@ normalize_geo_label <- function(x) {
 
 build_split_period_suffix <- function(update_label, focus = TRUE,
                                       time_break_label = "",
-                                      geo_label = "") {
+                                      geo_label = "",
+                                      halo_label = "") {
   update_label <- trimws(as.character(update_label %||% ""))
   time_break_label <- trimws(as.character(time_break_label %||% ""))
   geo_label <- normalize_geo_label(geo_label)
+  halo_label <- if (identical(tolower(trimws(as.character(halo_label %||% ""))), "halo")) "Halo" else ""
   if (nzchar(time_break_label)) geo_label <- ""
 
   suffix <- if (isTRUE(focus)) update_label else paste0("Before ", update_label)
-  extras <- c(time_break_label, geo_label)
+  extras <- c(time_break_label, geo_label, halo_label)
   extras <- extras[nzchar(extras)]
   if (length(extras)) suffix <- paste0(suffix, "|", paste(extras, collapse = "|"))
   suffix
@@ -1189,7 +1191,8 @@ process_channel_legacy <- function(all_rags,
       update_label,
       focus = FALSE,
       time_break_label = cfg$time_break_label %||% "",
-      geo_label = cfg$geo_label %||% ""
+      geo_label = cfg$geo_label %||% "",
+      halo_label = cfg$halo_label %||% ""
     )
 
  # Non-focus slice
@@ -1237,7 +1240,8 @@ process_channel_legacy <- function(all_rags,
           paste0(split_cols_fc, "_", build_split_period_suffix(
             update_label,
             focus = TRUE,
-            geo_label = cfg$geo_label %||% ""
+            geo_label = cfg$geo_label %||% "",
+            halo_label = cfg$halo_label %||% ""
           ))
 
       act_col_fc <- grep(cfg$activity_keyword, names(fc),

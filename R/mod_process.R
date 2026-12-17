@@ -435,6 +435,10 @@ mod_process_server <- function(id, data, config, channels,
       results       = reactive(reactiveValuesToList(results_store)),
       clean_results = reactive(reactiveValuesToList(clean_store)),
       result_versions = reactive(reactiveValuesToList(result_versions)),
+      process_diagnostics = reactive(list(
+        total_checks = reactiveValuesToList(async_total_checks),
+        process_errors = reactiveValuesToList(process_errors)
+      )),
       qa_status = reactive({
         ch_names <- names(channels())
         res <- reactiveValuesToList(results_store)
@@ -470,7 +474,50 @@ mod_process_server <- function(id, data, config, channels,
           batch_running   = isTRUE(is_batch_processing()),
           last_batch      = batch_summary_state()
         )
-      })
+      }),
+      restore_results = function(snapshot) {
+        stopifnot(is.list(snapshot), is.list(snapshot$results),
+                  is.list(snapshot$clean_results))
+        stores <- list(results_store, original_store, clean_store,
+                       merge_log_store, history_store, process_errors,
+                       result_signatures, result_versions, async_total_checks)
+        for (store in stores) {
+          for (nm in ls(store, all.names = TRUE)) store[[nm]] <- NULL
+        }
+        restored_results <- snapshot$results
+        restored_clean <- snapshot$clean_results
+        for (nm in names(restored_results)) {
+          res <- restored_results[[nm]]
+          if (is.null(res) || !nm %in% names(channels())) next
+          results_store[[nm]] <- res
+          original_store[[nm]] <- res
+          clean_store[[nm]] <- restored_clean[[nm]] %||% list()
+          merge_log_store[[nm]] <- res$config_merge_report %||% list()
+          history_store[[nm]] <- list()
+          process_errors[[nm]] <- NULL
+          result_versions[[nm]] <- as.integer(
+            snapshot$process_state$result_versions[[nm]] %||% 1L
+          )
+          result_signatures[[nm]] <- process_result_signature(channels()[[nm]])
+          saved_check <- snapshot$process_state$diagnostics$total_checks[[nm]]
+          if (!is.null(saved_check$value)) {
+            async_total_checks[[nm]] <- list(
+              signature = pso_cache_key(
+                "async-total-check", current_async_data_signature(),
+                channel_signature(canonical_process_cfg(channels()[[nm]])),
+                result_versions[[nm]]
+              ),
+              value = saved_check$value
+            )
+          }
+        }
+        saved_errors <- snapshot$process_state$diagnostics$process_errors %||% list()
+        for (nm in intersect(names(saved_errors), names(channels()))) {
+          if (!is.null(saved_errors[[nm]])) process_errors[[nm]] <- saved_errors[[nm]]
+        }
+        results_trigger(isolate(results_trigger()) + 1L)
+        invisible(TRUE)
+      }
     )
   })
 }

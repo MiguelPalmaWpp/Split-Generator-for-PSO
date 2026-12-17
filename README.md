@@ -10,7 +10,7 @@ Advanced Analytics Colombia / WPP Media
 
 ![R](https://img.shields.io/badge/R-4.6.1-276DC3?style=flat-square)
 ![Shiny](https://img.shields.io/badge/Shiny-App-5B9BD5?style=flat-square)
-![Output](https://img.shields.io/badge/Output-5%20core%20files%20%2B%20optional%20SAP-1F8A70?style=flat-square)
+![Output](https://img.shields.io/badge/Output-Results%20%2B%20restorable%20session-1F8A70?style=flat-square)
 ![Status](https://img.shields.io/badge/Workflow-Setup%20%7C%20Channels%20%7C%20Process%20%7C%20Export-6B7280?style=flat-square)
 
 </div>
@@ -19,7 +19,7 @@ Advanced Analytics Colombia / WPP Media
 
 ## Overview
 
-Splits Automation Generator App - SAGA helps analysts transform RAE media data into model-ready Splits for Deep Dives. The app keeps the workflow auditable from upload to export: file validation, VOF/MFF channel detection, split order configuration, dimension breaks, saved merges, processing diagnostics, stale result detection, and final ZIP packaging.
+Splits Automation Generator App - SAGA helps analysts transform RAE media data into model-ready Splits for Deep Dives. The app keeps the workflow auditable from upload to export: file validation, VOF/MFF channel detection, split order configuration, dimension breaks, saved merges, processing diagnostics, stale result detection, and final ZIP packaging. Complete export packages preserve source tables, channel configuration, processed results, and diagnostics; Setup can restore that session after confirmation.
 
 It supports two operating modes:
 
@@ -42,7 +42,7 @@ For implementation details, see [application architecture](R/ARCHITECTURE.md),
 flowchart LR
     A["1. Setup<br/>Upload files<br/>Validate scope<br/>Build media index"] --> B["2. Channels<br/>Import/manage<br/>Split order<br/>Breaks and config"]
     B --> C["3. Process<br/>Run channels<br/>Review activity/spend<br/>Merge and reprocess"]
-    C --> D["4. Export<br/>Review issues<br/>Download ZIP<br/>5 core files + optional composition"]
+    C --> D["4. Export<br/>Review issues<br/>Download ZIP<br/>Results + restorable session"]
 
     A -. "data + media index" .-> B
     B -. "channel config" .-> C
@@ -350,6 +350,7 @@ flowchart TB
     ZIP["deep_dives_splits_YYYYMMDD_HHMMSS.zip"] --> A["Model Dataset"]
     ZIP --> B["Mapping & Seeds"]
     ZIP --> C["Configuration"]
+    ZIP --> D["Inputs/"]
 
     A --> A1["Analytical Splits Extended.csv"]
     A --> A2["Analytical Splits Extended.RData"]
@@ -357,6 +358,10 @@ flowchart TB
     B --> B2["Seed For Indices.csv"]
     B -. "only with SAP merges" .-> B3["Split Composition.csv"]
     C --> C1["Splits Metadata.csv"]
+    D --> D1["SAGA Inputs.RData"]
+    D --> D2["Inputs Manifest.csv"]
+    D --> D3["SAGA Session Snapshot.rds"]
+    D --> D4["SAGA Package Manifest.csv"]
 ```
 
 | File | Description |
@@ -367,10 +372,28 @@ flowchart TB
 | `Seed For Indices.csv` | Activity, spend, ROI, channel, and split-order seed data. |
 | `Split Composition.csv` | Optional: component and aggregate lineage when active SAP merges exist. |
 | `Splits Metadata.csv` | Reusable channel configuration, including split order, breaks, merges, and dates. |
+| `Inputs/` | Consolidated source tables and session/package metadata. Original uploads are not duplicated. |
+| `Inputs/SAGA Inputs.RData` | One `SAGA_Inputs` list containing the five parsed source tables; `rois` is `NULL` when absent. |
+| `Inputs/Inputs Manifest.csv` | Source availability and original filenames; all loaded tables are in the RData bundle. |
+| `Inputs/SAGA Session Snapshot.rds` | Channel configuration, clean/final results, and processing diagnostics. |
+| `Inputs/SAGA Package Manifest.csv` | Snapshot and input-bundle checksums plus package schema version. |
 
-The ZIP has five core files. Split Composition is omitted when there are no
-active SAP merges; if merges are active, its absence blocks the download. No
-`qa_report.csv` is generated.
+The ZIP keeps only primary result outputs at its root for Model Update
+compatibility. Session metadata and the consolidated source tables stay inside
+`Inputs/`; original upload files are not copied. Package schema v3 is
+backward-compatible with schema v1/v2 snapshots and legacy results ZIPs. When
+an older ZIP contains all four original inputs under `Inputs/`, Setup reads
+those files as tables; when it contains `SAGA Inputs.RData`, Setup reads the
+tables from its `SAGA_Inputs` object. Complete v1/v2/v3 session packages show
+a confirmation before replacing the active project with their sources,
+channels, results, and diagnostics. Legacy result-only packages remain
+read-only because they do not contain a complete saved session. Split
+Composition is omitted when there are no active SAP merges; if merges are
+active, its absence blocks the download. No `qa_report.csv` is generated.
+
+If an older results ZIP has no source inputs, Setup does not open its contents.
+It shows a `Legacy format detected` notice explaining that an `Inputs/` folder
+with the four original source files or `SAGA Inputs.RData` is required.
 
 ---
 

@@ -233,14 +233,16 @@ register_channels_editor <- function(ctx) {
         ""
       }
       if (nzchar(example) && !is.null(cfg_p) &&
-          nzchar(normalize_geo_label(cfg_p$geo_label %||% ""))) {
+          (nzchar(normalize_geo_label(cfg_p$geo_label %||% "")) ||
+             identical(cfg_p$halo_label %||% "", "Halo"))) {
         example <- paste0(
           example,
           "_",
           build_split_period_suffix(
             config()$update_label %||% "Focus",
             focus = TRUE,
-            geo_label = cfg_p$geo_label %||% ""
+            geo_label = cfg_p$geo_label %||% "",
+            halo_label = cfg_p$halo_label %||% ""
           )
         )
       }

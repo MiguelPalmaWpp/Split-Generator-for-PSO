@@ -27,7 +27,7 @@ run before publishing.
 | Processing | `async_processing_parity.R`, `process_invalidation.R`, `sap_service.R` | Common pipeline output, worker parity, stale result detection, late-result rejection, SAP construction and parsing. |
 | Reconciliation | `total_check_service.R`, `export_total_check.R`, `process_sap_review.R` | Exact geography/date keys, zeros, modeled-only totals, matching Process/Export review outcomes, and sidebar/tab consistency after SAP apply/undo/reset. |
 | Export builders | `export_analytical_service.R`, `export_side_mapping_service.R`, `export_split_composition_service.R`, `export_reconciliation_service.R`, `export_file_dimensions_service.R` | Column construction, mapping, lineage, and dimensions. |
-| Export package | `export_package_service.R` | Required versus optional files, missing/empty files, and duplicate names. |
+| Export package | `export_package_service.R`, `session_package.R` | Nested ZIP paths, optional outputs, raw upload preservation/checksums, five-table RData bundle, schema v1/v2 compatibility, and read-only archive browsing. |
 | Shared behavior | `performance_signature.R`, `operation_status_safety.R`, `model_update_zip.R` | Cache invalidation, safe modal errors, and ZIP contract handling. |
 
 Some scripts use `shiny::testServer`; most use small synthetic data frames so

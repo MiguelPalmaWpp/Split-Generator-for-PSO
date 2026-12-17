@@ -70,4 +70,43 @@ stopifnot(
   nrow(out) == 2L
 )
 
+# Keep a pre-merge component under its original name and also export the final
+# aggregate under the collision-safe name referenced by Side Model Mapping.
+collision_cfg <- list(
+  model_variable = "Model_Total",
+  saved_merges = list(list(
+    active = TRUE, new_name = "Split_A", merged = c("Split_A", "Split_B"),
+    new_spend_name = "Pair_A", spend_merged = c("Pair_A", "Pair_B")
+  ))
+)
+collision_channels <- list(Social = collision_cfg)
+collision_results <- list(Social = list(rag = tibble::tibble(
+  Geography = "North", Period = as.Date("2026-01-05"),
+  Split_A = 5, Pair_A = 50
+)))
+collision_export <- list(Social = list(
+  clean = list(rag = tibble::tibble(
+    Geography = "North", Period = as.Date("2026-01-05"),
+    Split_A = 2, Split_B = 3, Pair_A = 20, Pair_B = 30
+  )),
+  pre_act = tibble::tibble(VariableSplit = c("Split_A", "Split_B")),
+  final = tibble::tibble(VariableSplit = "Split_A"),
+  pre_for_indices = tibble::tibble(VariableSplit = c("Pair_A", "Pair_B")),
+  final_for_indices = tibble::tibble(VariableSplit = "Pair_A")
+))
+collision_out <- build_analytical_extended_data(
+  list(
+    analytical = d$analytical[1, , drop = FALSE],
+    details = d$details
+  ),
+  collision_results, collision_channels, list(cross_cols = "Geography"),
+  export_data = collision_export
+)
+stopifnot(
+  identical(collision_out$Split_A, 2),
+  identical(collision_out$Split_A_Social, 5),
+  identical(collision_out$Pair_A, 20),
+  identical(collision_out$Pair_A_Social, 50)
+)
+
 cat("EXPORT_ANALYTICAL_SERVICE_OK\n")

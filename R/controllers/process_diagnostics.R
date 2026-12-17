@@ -195,12 +195,6 @@ register_process_diagnostics <- function(ctx) {
         mismatch = "Review required",
         "Unable to validate"
       )
-      status_icon <- switch(
-        status,
-        ok = icon("circle-check"),
-        mismatch = icon("triangle-exclamation"),
-        icon("circle-xmark")
-      )
       range_label <- if (!is.null(summary$min_period) &&
                          !is.na(summary$min_period) &&
                          !is.na(summary$max_period)) {
@@ -208,75 +202,84 @@ register_process_diagnostics <- function(ctx) {
       } else {
         "Not available"
       }
-      filters <- check$applied_filters %||% character(0)
-      warnings <- check$warnings %||% character(0)
-      filter_text <- if (length(filters)) paste(filters, collapse = " | ") else "No additional filters"
+      focus_config <- tryCatch(config(), error = function(e) list())
+      focus_start <- tryCatch(as.Date(focus_config$start_report_date),
+                              error = function(e) as.Date(NA))
+      focus_end <- tryCatch(as.Date(focus_config$end_report_date),
+                            error = function(e) as.Date(NA))
+      focus_range_label <- if (length(focus_start) == 1L &&
+                               length(focus_end) == 1L &&
+                               !is.na(focus_start) && !is.na(focus_end)) {
+        paste(format(focus_start), "→", format(focus_end))
+      } else {
+        "Not set"
+      }
+      missing_splits <- check$diagnostics$missing_split_columns %||% character(0)
+      key_mismatches <- summary$key_mismatches %||% if (nrow(check$detail)) {
+        sum(check$detail$Status != "OK", na.rm = TRUE)
+      } else 0L
 
       div(
         class = paste("total-check-summary", paste0("is-", status)),
         div(
           class = "total-check-summary-header",
-          div(
-            class = "total-check-summary-title",
-            status_icon,
-            tags$span(status_label)
-          ),
+          tags$strong(status_label, class = "total-check-summary-title"),
           tags$span(summary$message %||% "", class = "total-check-summary-message")
         ),
-        div(
-          class = "total-check-summary-grid",
-          div(class = "total-check-summary-item",
-              tags$span("Analytical variable", class = "total-check-label"),
-              tags$strong(summary$model_variable %||% "")),
-          div(class = "total-check-summary-item",
-              tags$span("Modeled metric", class = "total-check-label"),
-              tags$strong(metric_label(summary$modeled_metric %||% "activity"))),
-          div(class = "total-check-summary-item",
-              tags$span("Effective range", class = "total-check-label"),
-              tags$strong(range_label)),
-          div(class = "total-check-summary-item",
-              tags$span("Comparison level", class = "total-check-label"),
-              tags$strong(summary$comparison_level %||% "Not available")),
-          div(class = "total-check-summary-item",
-              tags$span("Keys checked", class = "total-check-label"),
-              tags$strong(format(summary$keys %||% 0L, big.mark = ","))),
-          div(class = "total-check-summary-item",
-              tags$span("Mismatches", class = "total-check-label"),
-              tags$strong(format(summary$mismatches %||% 0L, big.mark = ",")))
+        div(class = "total-check-context",
+            tags$span(summary$model_variable %||% ""),
+            tags$span(paste("Focus:", focus_range_label)),
+            tags$span(paste("Data:", range_label)),
+            tags$span(paste(metric_label(summary$modeled_metric %||% "activity"),
+                            "by", summary$comparison_level %||% "key"))),
+        div(class = "total-check-metrics",
+          div(class = "total-check-metric",
+              tags$strong(format(summary$keys %||% 0L, big.mark = ",")),
+              tags$span("Keys checked")),
+          div(class = "total-check-metric",
+              tags$strong(format(key_mismatches, big.mark = ",")),
+              tags$span("Key differences")),
+          if (length(missing_splits)) div(class = "total-check-metric is-warning",
+              tags$strong(format(length(missing_splits), big.mark = ",")),
+              tags$span(if (length(missing_splits) == 1L)
+                "Missing split column" else "Missing split columns"))
         ),
-        div(
-          class = "total-check-filter-line",
-          icon("filter"),
-          tags$span(filter_text)
-        ),
-        if (length(warnings)) {
-          div(
-            class = "total-check-warning-list",
-            lapply(warnings, function(message) div(icon("triangle-exclamation"), message))
-          )
-        }
+        if (length(missing_splits)) div(
+          class = "total-check-missing-note",
+          paste("Missing from processed result:", paste(missing_splits, collapse = ", "))
+        )
       )
     })
 
     output$total_check_details_ui <- renderUI({
       check <- total_check_data()
       stage_counts <- check$stage_counts %||% data.frame()
-      status <- check$status %||% "error"
       detail <- check$detail %||% data.frame()
       mismatch_count <- if (nrow(detail) && "Status" %in% names(detail)) {
         sum(detail$Status != "OK", na.rm = TRUE)
       } else {
         0L
       }
+      mismatch_count <- mismatch_count + length(
+        check$diagnostics$missing_split_columns %||% character(0)
+      )
+      filters <- check$applied_filters %||% character(0)
+      warnings <- check$warnings %||% character(0)
       tags$details(
         class = "total-check-details",
-        open = if (!identical(status, "ok")) TRUE else NULL,
         tags$summary(
-          icon("table-list"),
-          paste0(
-            if (identical(status, "ok")) "Show mismatches" else "Review mismatches",
-            " (", format(mismatch_count, big.mark = ","), ")"
-          )
+          paste0("Details · ", format(mismatch_count, big.mark = ","),
+                 if (mismatch_count == 1L) " issue" else " issues")
+        ),
+        if (length(filters)) div(
+          class = "total-check-detail-block",
+          tags$strong("Applied filters"),
+          tags$p(paste(filters, collapse = " | "))
+        ),
+        if (length(warnings)) div(
+          class = "total-check-detail-block",
+          tags$strong("Warnings"),
+          tags$ul(lapply(unique(warnings), tags$li))
         ),
         if (nrow(stage_counts)) {
           div(

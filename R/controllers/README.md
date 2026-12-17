@@ -17,7 +17,7 @@ Avoid adding new implicit dependencies; make new context fields explicit.
 
 | Module | Controllers | What they own |
 | --- | --- | --- |
-| Setup | `setup_contracts`, `setup_file_intake`, `setup_upload_events` | File identification, reading, upload state, and validation inputs. |
+| Setup | `setup_contracts`, `setup_file_intake`, `setup_upload_events`, `setup_session_restore` | File intake and validation, confirmed restoration of complete session ZIPs, and read-only inspection of legacy result ZIPs. |
 | Setup | `setup_model_update`, `setup_media_index_ui`, `setup_validation_views` | Update flow, index publication/display, and cross-file diagnostics. |
 | Channels | `channels_manager`, `channels_cards`, `channels_audit` | Channel selection, cards, source connection, and audit output. |
 | Channels | `channels_editor`, `channels_breaks`, `channels_aliases`, `channels_metadata_import` | Split order, dimension transformations, and imported configuration. |

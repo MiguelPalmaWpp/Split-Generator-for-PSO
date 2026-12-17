@@ -283,12 +283,19 @@ register_process_role_data <- function(ctx) {
       if (!nrow(source_data)) return(empty_spend_diag())
 
       nf_sfx <- {
-        tbr <- cfg$time_break_label %||% ""
-        if (nzchar(tbr)) paste0("Before ", update_label, "|", tbr)
-        else paste0("Before ", update_label)
+        build_split_period_suffix(
+          update_label, focus = FALSE,
+          time_break_label = cfg$time_break_label %||% "",
+          geo_label = cfg$geo_label %||% "",
+          halo_label = cfg$halo_label %||% ""
+        )
       }
       source_data$VariableSplit <- if (identical(filter_val, "focus")) {
-        paste0(source_data$SplitName, "_", update_label)
+        paste0(source_data$SplitName, "_", build_split_period_suffix(
+          update_label, focus = TRUE,
+          geo_label = cfg$geo_label %||% "",
+          halo_label = cfg$halo_label %||% ""
+        ))
       } else {
         paste0(source_data$SplitName, "_", nf_sfx)
       }

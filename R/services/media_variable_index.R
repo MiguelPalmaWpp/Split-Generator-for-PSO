@@ -786,6 +786,13 @@ build_media_index <- function(main_data, analytical, vof_df, model_details,
       vof_df[vof_df$MainModelVariableName %in%
                c(mv, role_info$for_indices_variable %||% ""), , drop = FALSE]
     } else vof_rows[0, , drop = FALSE]
+    halo_label <- if (modern_vof && "GeographyGroup" %in% names(vof_df)) {
+      own_groups <- trimws(as.character(vof_df$GeographyGroup[
+        vof_df$MainModelVariableName == mv
+      ]))
+      if (any(tolower(own_groups) == "halo", na.rm = TRUE)) "Halo" else ""
+    } else ""
+    tmp_cfg$halo_label <- halo_label
     component_rules <- build_vof_component_rules(
       component_rows, anal_var_names, schema_metadata
     )
@@ -879,6 +886,7 @@ build_media_index <- function(main_data, analytical, vof_df, model_details,
       vof_geo_family    = vof_geo_family_val,
       vof_geo_signature = vof_geo_signature_val,
       geo_label         = "",
+      halo_label        = halo_label,
       vof_geo_group     = "",
       vof_geo_order     = NA_integer_,
       vof_geo_group_size = 0L,

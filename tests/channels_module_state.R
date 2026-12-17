@@ -25,6 +25,13 @@ index <- build_media_index(rae, analytical, vof, details, cross_cols = "Geograph
 data_bundle <- list(
   all_rags = rae, all_rags_indexed = build_indexed_rae(rae),
   analytical = analytical, vof_data = vof, details_raw = details,
+  channels_rois = data.frame(
+    MainModelVariableName = rep(channel_name, 2),
+    Channel = c("Paid Search", "Pmax"),
+    `Sourced VariableName` = c("Search Clicks", "P Max Clicks"),
+    ROI = c(10.33884396, 3.8401157),
+    check.names = FALSE
+  ),
   dates_df = data.frame(Period = period), app_mode = "build"
 )
 
@@ -43,6 +50,13 @@ shiny::testServer(mod_channels_server, args = list(
   session$flushReact()
   channels <- returned$channels()
   stopifnot(identical(names(channels), channel_name))
+  channel_card <- htmltools::renderTags(output$ch_list)$html
+  channel_audit <- htmltools::renderTags(output$channel_audit_ui)$html
+  stopifnot(grepl("Search Clicks: ROI 10.34", channel_card, fixed = TRUE),
+            grepl("P Max Clicks: ROI 3.84", channel_card, fixed = TRUE),
+            grepl("Search Clicks", channel_audit, fixed = TRUE),
+            grepl("P Max Clicks", channel_audit, fixed = TRUE),
+            !grepl("ROI 7.09", paste(channel_card, channel_audit), fixed = TRUE))
 
   metadata <- export_splits_metadata_csv(channels, list(update_label = "Q1"))
   path <- tempfile(fileext = ".csv")
@@ -54,6 +68,13 @@ shiny::testServer(mod_channels_server, args = list(
   returned$apply_splits_metadata_import(parsed)
   session$flushReact()
   stopifnot(identical(names(returned$channels()), channel_name))
+
+  restored_channel <- returned$channels()[[channel_name]]
+  restored_channel$geo_label <- "Restored Geography Label"
+  returned$restore_channels(setNames(list(restored_channel), channel_name))
+  session$flushReact()
+  stopifnot(identical(returned$channels()[[channel_name]]$geo_label,
+                      "Restored Geography Label"))
 
   session$setInputs(ch_mgr_remove = channel_name)
   session$flushReact()

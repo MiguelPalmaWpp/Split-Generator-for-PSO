@@ -2467,16 +2467,9 @@
         "Packaged": "2026-02-19 20:25:10 UTC; cpsievert",
         "Author": "Winston Chang [aut] (ORCID: <https://orcid.org/0000-0002-1576-2126>),\n  Joe Cheng [aut],\n  JJ Allaire [aut],\n  Carson Sievert [aut, cre] (ORCID:\n    <https://orcid.org/0000-0002-4958-2844>),\n  Barret Schloerke [aut] (ORCID: <https://orcid.org/0000-0001-9986-114X>),\n  Garrick Aden-Buie [aut] (ORCID:\n    <https://orcid.org/0000-0002-7111-0077>),\n  Yihui Xie [aut],\n  Jeff Allen [aut],\n  Jonathan McPherson [aut],\n  Alan Dipert [aut],\n  Barbara Borges [aut],\n  Posit Software, PBC [cph, fnd] (ROR: <https://ror.org/03wc8by49>),\n  jQuery Foundation [cph] (jQuery library and jQuery UI library),\n  jQuery contributors [ctb, cph] (jQuery library; authors listed in\n    inst/www/shared/jquery-AUTHORS.txt),\n  jQuery UI contributors [ctb, cph] (jQuery UI library; authors listed in\n    inst/www/shared/jqueryui/AUTHORS.txt),\n  Mark Otto [ctb] (Bootstrap library),\n  Jacob Thornton [ctb] (Bootstrap library),\n  Bootstrap contributors [ctb] (Bootstrap library),\n  Twitter, Inc [cph] (Bootstrap library),\n  Prem Nawaz Khan [ctb] (Bootstrap accessibility plugin),\n  Victor Tsaran [ctb] (Bootstrap accessibility plugin),\n  Dennis Lembree [ctb] (Bootstrap accessibility plugin),\n  Srinivasu Chakravarthula [ctb] (Bootstrap accessibility plugin),\n  Cathy O'Connor [ctb] (Bootstrap accessibility plugin),\n  PayPal, Inc [cph] (Bootstrap accessibility plugin),\n  Stefan Petre [ctb, cph] (Bootstrap-datepicker library),\n  Andrew Rowls [ctb, cph] (Bootstrap-datepicker library),\n  Brian Reavis [ctb, cph] (selectize.js library),\n  Salmen Bejaoui [ctb, cph] (selectize-plugin-a11y library),\n  Denis Ineshin [ctb, cph] (ion.rangeSlider library),\n  Sami Samhuri [ctb, cph] (Javascript strftime library),\n  SpryMedia Limited [ctb, cph] (DataTables library),\n  Ivan Sagalaev [ctb, cph] (highlight.js library),\n  R Core Team [ctb, cph] (tar implementation from R)",
         "Maintainer": "Carson Sievert <carson@posit.co>",
-        "Repository": "RSPM",
+        "Repository": "CRAN",
         "Date/Publication": "2026-02-20 09:00:03 UTC",
-        "Built": "R 4.6.1; ; 2026-09-24 01:29:12 UTC; windows",
-        "RemoteType": "standard",
-        "RemoteRef": "shiny",
-        "RemotePkgRef": "shiny",
-        "RemoteRepos": "https://packagemanager.posit.co/cran/latest",
-        "RemoteReposName": "CRAN",
-        "RemotePkgPlatform": "source",
-        "RemoteSha": "1.13.0"
+        "Built": "R 4.6.1; ; 2026-12-10 21:37:59 UTC; windows"
       }
     },
     "snakecase": {
@@ -3184,7 +3177,7 @@
   },
   "files": {
     ".Rbuildignore": {
-      "checksum": "7f3003188f3a78fd085feca239edcc60"
+      "checksum": "17f847933966777e7397760158d3dc05"
     },
     "app.R": {
       "checksum": "2266f918055a851356da1efbf321c735"
@@ -3193,7 +3186,7 @@
       "checksum": "1377a1b264ca03fb1d2ebf16ae3a272c"
     },
     "global.R": {
-      "checksum": "dca699a2601b9e600f8cf101b39b2dd8"
+      "checksum": "9482ba6017b2f039a654de79b211a9e6"
     },
     "LICENSE": {
       "checksum": "44283b8f5c9c16e846b09207fd1f411c"
@@ -3268,22 +3261,25 @@
       "checksum": "2db5d75f8aa5dfd032c5c23bc4d5a5f1"
     },
     "R/controllers/README.md": {
-      "checksum": "80711265ef47cb4e9f239911b0a7756f"
+      "checksum": "1e605c22041368f9607cab39a1c1d456"
     },
     "R/controllers/setup_contracts.R": {
       "checksum": "10227703821ae6df342f24bf402ca751"
     },
     "R/controllers/setup_file_intake.R": {
-      "checksum": "78a9b24063c8d6186cbb343560fba508"
+      "checksum": "f74c37f8c8db41b8cd677505befef398"
     },
     "R/controllers/setup_media_index_ui.R": {
       "checksum": "a882736cb5c9d86fa70e8e2c31fe0dd0"
     },
-    "R/controllers/setup_source_qa.R": {
-      "checksum": "489a06821ad9cc8417e04f392c944ac0"
-    },
     "R/controllers/setup_model_update.R": {
       "checksum": "d9e96c96c25cd0b6c00df53ad7a26ef8"
+    },
+    "R/controllers/setup_session_restore.R": {
+      "checksum": "abf65af5f556f9b87c59101e5018c900"
+    },
+    "R/controllers/setup_source_qa.R": {
+      "checksum": "489a06821ad9cc8417e04f392c944ac0"
     },
     "R/controllers/setup_upload_events.R": {
       "checksum": "b67ee4ce595e046962abff7f36662ebf"
@@ -3292,16 +3288,16 @@
       "checksum": "50d515cb31b25441ea920c1787bab526"
     },
     "R/mod_channels.R": {
-      "checksum": "1eff7694ae13fba5217271a0fa1f882b"
+      "checksum": "35f3b33d172c18ad389ef96e25ba328b"
     },
     "R/mod_export.R": {
-      "checksum": "71433f140ba43d5c98a0df3180d16919"
+      "checksum": "8d2e0ad6e943ac25b76631b7dbbad538"
     },
     "R/mod_process.R": {
-      "checksum": "83dd8fa17d7a9077582796cfa10b9f6f"
+      "checksum": "ee2f24b62236cc8741d7e338806334e4"
     },
     "R/mod_setup.R": {
-      "checksum": "7ab229184adbda086bba7cbe7371db3b"
+      "checksum": "ec80d9ee6f08f0ef7a62de5f1c333588"
     },
     "R/services/export_analytical.R": {
       "checksum": "71769efd59f2113093bb825c89a45872"
@@ -3310,7 +3306,7 @@
       "checksum": "1f7463f25a7f043025c577b3212a97f8"
     },
     "R/services/export_package.R": {
-      "checksum": "59cbe2e1033799f2a5b044946311e5b0"
+      "checksum": "133a2d59cba05740e9762b316b01702b"
     },
     "R/services/export_reconciliation.R": {
       "checksum": "e2442e01beb1c0d6578fd569e86e3983"
@@ -3325,13 +3321,16 @@
       "checksum": "82e45f1ea9749caea46aa2cfed240647"
     },
     "R/services/model_update_zip.R": {
-      "checksum": "5cd69c549df8f3ee2d40d9315688f7c0"
+      "checksum": "9991bada8dae63fa76c3ff6d5f5ca8ad"
     },
     "R/services/README.md": {
-      "checksum": "efa107d90e03d52b224c2d2f3fc45fe8"
+      "checksum": "edae2f748382bf3dc0474a347e391ea7"
     },
     "R/services/sap.R": {
       "checksum": "7dda34ac8a1d556ecbbaf2ee2601ff14"
+    },
+    "R/services/session_package.R": {
+      "checksum": "b7e3fc8bbc182732966f7077b407d2d4"
     },
     "R/services/splits_metadata.R": {
       "checksum": "49a8cca612070b7c5fdee3037d58273c"
@@ -3373,10 +3372,10 @@
       "checksum": "711005f20fc28c3e78a95f0bd58c45a9"
     },
     "R/views/setup_ui.R": {
-      "checksum": "78a81e9f3d6efe203af2c01234a71474"
+      "checksum": "a878a314b7d27afb94017826677527a9"
     },
     "server.R": {
-      "checksum": "87b2a40d92eda798359fc98eb90b1c60"
+      "checksum": "b33079f3782353f0fe93ee7e632bb467"
     },
     "ui.R": {
       "checksum": "9817b396b1db2f7cb8e3c9fffcc4c5fe"
@@ -3388,7 +3387,7 @@
       "checksum": "bbed99b2a9bab0adbf4c812b5182bd7f"
     },
     "www/styles.css": {
-      "checksum": "1cc3bc2a22edd533e890eebd203e3d82"
+      "checksum": "1e9d3d9261a601bbb01a84c26bf1318b"
     }
   },
   "users": null

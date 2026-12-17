@@ -4,12 +4,13 @@
 # -----------------------------------------------------------------------
 
 # Drop numeric split columns whose entire total is zero after filtering.
-keep_nonzero_cols <- function(df) {
+keep_nonzero_cols <- function(df, keep_cols = character(0)) {
   df   <- as.data.frame(df)
   keep <- vapply(df, function(col) {
     if (!is.numeric(col)) return(TRUE)
     sum(col, na.rm = TRUE) != 0
   }, logical(1))
+  keep <- keep | names(df) %in% as.character(keep_cols %||% character(0))
   df[, keep, drop = FALSE]
 }
 
@@ -113,14 +114,16 @@ normalize_geo_label <- function(x) {
 
 build_split_period_suffix <- function(update_label, focus = TRUE,
                                       time_break_label = "",
-                                      geo_label = "") {
+                                      geo_label = "",
+                                      halo_label = "") {
   update_label <- trimws(as.character(update_label %||% ""))
   time_break_label <- trimws(as.character(time_break_label %||% ""))
   geo_label <- normalize_geo_label(geo_label)
+  halo_label <- if (identical(tolower(trimws(as.character(halo_label %||% ""))), "halo")) "Halo" else ""
   if (nzchar(time_break_label)) geo_label <- ""
 
   suffix <- if (isTRUE(focus)) update_label else paste0("Before ", update_label)
-  extras <- c(time_break_label, geo_label)
+  extras <- c(time_break_label, geo_label, halo_label)
   extras <- extras[nzchar(extras)]
   if (length(extras)) suffix <- paste0(suffix, "|", paste(extras, collapse = "|"))
   suffix
@@ -583,13 +586,15 @@ build_role_split_manifest <- function(d, cfg, update_label,
     paste0(base$SplitName, "_", build_split_period_suffix(
       update_label,
       focus = TRUE,
-      geo_label = cfg$geo_label %||% ""
+      geo_label = cfg$geo_label %||% "",
+      halo_label = cfg$halo_label %||% ""
     )),
     paste0(base$SplitName, "_", build_split_period_suffix(
       update_label,
       focus = FALSE,
       time_break_label = cfg$time_break_label %||% "",
-      geo_label = cfg$geo_label %||% ""
+      geo_label = cfg$geo_label %||% "",
+      halo_label = cfg$halo_label %||% ""
     ))
   )
   base$PairedVariableSplit <- ""
@@ -752,6 +757,10 @@ splits_summary <- function(df, type = "activity") {
 # subsequent SAP steps and Export see the same final split lineage.
 apply_single_merge <- function(res, merge_entry, cfg, notify = TRUE) {
   new_name        <- merge_entry$new_name
+  if (identical(cfg$halo_label %||% "", "Halo") &&
+      !grepl("(^|\\|)Halo($|\\|)", new_name)) {
+    new_name <- paste0(new_name, "|Halo")
+  }
   selected_splits <- unlist(merge_entry$merged)
   selected_splits <- unique(trimws(as.character(selected_splits)))
   selected_splits <- selected_splits[!is.na(selected_splits) & nzchar(selected_splits)]
@@ -1437,12 +1446,16 @@ process_channel <- function(all_rags,
       update_label,
       focus = FALSE,
       time_break_label = cfg$time_break_label %||% "",
-      geo_label = cfg$geo_label %||% ""
+      geo_label = cfg$geo_label %||% "",
+      halo_label = cfg$halo_label %||% ""
     )
 
  # Non-focus slice
     nf_raw <- as.data.frame(d_wide[d_wide$Period < start_d, ])
-    nf     <- keep_nonzero_cols(nf_raw)
+    expected_nonfocus_splits <- unique(as.character(split_manifest$SplitName[
+      split_manifest$PeriodScope == "nonfocus"
+    ]))
+    nf     <- keep_nonzero_cols(nf_raw, keep_cols = expected_nonfocus_splits)
 
     if (ncol(nf) > 1) {
       split_cols_nf <- setdiff(names(nf), id_protect)
@@ -1476,7 +1489,10 @@ process_channel <- function(all_rags,
  # Focus slice
     fc_raw <- as.data.frame(
       d_wide[d_wide$Period >= start_d & d_wide$Period <= end_d, ])
-    fc <- keep_nonzero_cols(fc_raw)
+    expected_focus_splits <- unique(as.character(split_manifest$SplitName[
+      split_manifest$PeriodScope == "focus"
+    ]))
+    fc <- keep_nonzero_cols(fc_raw, keep_cols = expected_focus_splits)
 
     if (ncol(fc) > 1) {
       split_cols_fc <- setdiff(names(fc), id_protect)
@@ -1485,7 +1501,8 @@ process_channel <- function(all_rags,
           paste0(split_cols_fc, "_", build_split_period_suffix(
             update_label,
             focus = TRUE,
-            geo_label = cfg$geo_label %||% ""
+            geo_label = cfg$geo_label %||% "",
+            halo_label = cfg$halo_label %||% ""
           ))
 
       act_col_fc <- grep(cfg$activity_keyword, names(fc),

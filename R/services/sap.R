@@ -104,6 +104,29 @@ clean_sap_column_names <- function(x) {
   sub("^ÃƒÂ¯\\.\\.", "", x)
 }
 
+# Detect SAP merge targets that reuse one of their pre-merge component names.
+sap_merge_name_collisions <- function(plan) {
+  if (is.null(plan) || !is.data.frame(plan) ||
+      !all(c("VariableSplit", "MergeName") %in% names(plan))) {
+    return(character(0))
+  }
+  split_name <- trimws(as.character(plan$VariableSplit))
+  merge_name <- trimws(as.character(plan$MergeName))
+  keep <- !is.na(split_name) & nzchar(split_name) &
+    !is.na(merge_name) & nzchar(merge_name)
+  if (!any(keep)) return(character(0))
+
+  active <- data.frame(
+    VariableSplit = split_name[keep],
+    MergeName = merge_name[keep],
+    stringsAsFactors = FALSE
+  )
+  targets <- unique(active$MergeName[active$MergeName %in% active$VariableSplit])
+  targets[vapply(targets, function(target) {
+    any(active$MergeName == target & active$VariableSplit == target)
+  }, logical(1))]
+}
+
 # Accept supported SAP and legacy merge-plan file encodings/column names.
 read_sap_plan_content <- function(content) {
   read_attempt <- function(kind) {
@@ -162,10 +185,21 @@ hydrate_sap_variable_split <- function(plan, current_data) {
     rest <- p[(common_len + 1L):length(p)]
     if (!length(rest)) paste(p, collapse = "_") else paste(rest, collapse = "_")
   }, character(1))
-  lookup <- tibble::tibble(VariableSplit = split_names, Split = display_names) %>%
-    dplyr::select("Split", "VariableSplit") %>%
-    dplyr::distinct(.data$Split, .keep_all = TRUE)
-  if (!nrow(lookup)) return(plan)
+  display_lookup <- tibble::tibble(VariableSplit = split_names, Split = display_names) %>%
+    dplyr::distinct(.data$Split, .data$VariableSplit)
+  ambiguous <- display_lookup %>%
+    dplyr::count(.data$Split, name = "matches") %>%
+    dplyr::filter(.data$matches > 1L) %>%
+    dplyr::pull(.data$Split)
+  lookup <- display_lookup %>%
+    dplyr::filter(!.data$Split %in% ambiguous) %>%
+    dplyr::select("Split", "VariableSplit")
+  if (!nrow(lookup)) {
+    attr(plan, "ambiguous_legacy_splits") <- intersect(
+      unique(trimws(as.character(plan$Split))), ambiguous
+    )
+    return(plan)
+  }
 
   plan$.row_id <- seq_len(nrow(plan))
   plan <- plan %>%
@@ -180,5 +214,35 @@ hydrate_sap_variable_split <- function(plan, current_data) {
   }
   plan$.row_id <- NULL
   if ("VariableSplit.matched" %in% names(plan)) plan$VariableSplit.matched <- NULL
+  attr(plan, "ambiguous_legacy_splits") <- intersect(
+    unique(trimws(as.character(plan$Split))), ambiguous
+  )
+  plan
+}
+
+# Migrate pre-Halo SAP keys only when adding the canonical label resolves them
+# to an exact current split in the selected Halo channel.
+upgrade_halo_sap_plan <- function(plan, cfg, current_data) {
+  if (is.null(plan) || !identical(cfg$halo_label %||% "", "Halo")) return(plan)
+  if (!"VariableSplit" %in% names(plan) || is.null(current_data) ||
+      !"VariableSplit" %in% names(current_data)) return(plan)
+
+  available <- unique(trimws(as.character(current_data$VariableSplit)))
+  available <- available[!is.na(available) & nzchar(available)]
+  requested <- trimws(as.character(plan$VariableSplit))
+  needs_label <- !is.na(requested) & nzchar(requested) &
+    !grepl("(^|\\|)Halo($|\\|)", requested)
+  candidates <- paste0(requested[needs_label], "|Halo")
+  matched <- candidates %in% available
+  requested[which(needs_label)[matched]] <- candidates[matched]
+  plan$VariableSplit <- requested
+
+  if ("MergeName" %in% names(plan)) {
+    merge_names <- trimws(as.character(plan$MergeName))
+    merge_active <- !is.na(merge_names) & nzchar(merge_names) &
+      !grepl("(^|\\|)Halo($|\\|)", merge_names)
+    merge_names[merge_active] <- paste0(merge_names[merge_active], "|Halo")
+    plan$MergeName <- merge_names
+  }
   plan
 }

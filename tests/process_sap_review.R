@@ -42,6 +42,17 @@ shiny::testServer(
     session$setInputs(channel_select = "Social", period_filter = "focus", btn_one = 1)
     stopifnot(identical(current_total_check("Social")$status, "ok"))
     base_result <- results_store[["Social"]]
+    current_splits <- current_model_data()$VariableSplit
+    collision_plan <- data.frame(
+      VariableSplit = current_splits,
+      MergeName = rep(current_splits[[1]], length(current_splits)),
+      stringsAsFactors = FALSE
+    )
+    apply_splits_aggregation_plan(collision_plan)
+    session$flushReact()
+    stopifnot(identical(results_store[["Social"]]$rag, base_result$rag))
+    stopifnot(length(channel_state()[["Social"]]$saved_merges %||% list()) == 0L)
+
     plan <- data.frame(VariableSplit = current_model_data()$VariableSplit, MergeName = "Brand")
     stopifnot(nrow(plan) == 2L)
 

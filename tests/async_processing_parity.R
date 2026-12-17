@@ -57,6 +57,30 @@ stopifnot(isTRUE(all.equal(
   check.attributes = FALSE
 )))
 
+# A declared split with only zero-valued RAE rows remains materialized so the
+# result, manifest, and Side Model Mapping share the same column contract.
+zero_rae <- rbind(
+  rae,
+  data.frame(
+    Geography = "US", Product = "Total", Campaign = "Zero Campaign",
+    Outlet = "Total", Creative = "Total", VariableName = "Social Impressions",
+    Period = periods[[1]], VariableValue = 0
+  )
+)
+zero_payload <- build_async_channel_payload(
+  "Social", cfg, zero_rae, analytical, data.frame(Period = periods),
+  list(cross_cols = "Geography", start_report_date = min(periods),
+       end_report_date = max(periods), update_label = "Q1"),
+  operation_id = "zero-split", data_signature_value = "zero-data",
+  config_signature_value = "zero-config", result_version = 0L
+)
+zero_result <- process_channel_pipeline(zero_payload)
+zero_split <- paste0("Social Impressions_Zero Campaign_Q1")
+stopifnot(zero_result$ok,
+          zero_split %in% zero_result$final$split_manifest$VariableSplit,
+          zero_split %in% names(zero_result$final$rag),
+          all(zero_result$final$rag[[zero_split]] == 0))
+
 data_state <- list(
   all_rags = rae,
   all_rags_indexed = build_indexed_rae(rae),

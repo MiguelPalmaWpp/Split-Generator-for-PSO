@@ -160,7 +160,8 @@ register_export_rae_metrics <- function(ctx) {
           update_label,
           focus = FALSE,
           time_break_label = cfg$time_break_label %||% "",
-          geo_label = cfg$geo_label %||% ""
+          geo_label = cfg$geo_label %||% "",
+          halo_label = cfg$halo_label %||% ""
         )
       }
       source_data$VariableSplit <- ifelse(
@@ -168,7 +169,8 @@ register_export_rae_metrics <- function(ctx) {
         paste0(source_data$SplitName, "_", build_split_period_suffix(
           update_label,
           focus = TRUE,
-          geo_label = cfg$geo_label %||% ""
+          geo_label = cfg$geo_label %||% "",
+          halo_label = cfg$halo_label %||% ""
         )),
         paste0(source_data$SplitName, "_", nf_sfx)
       )

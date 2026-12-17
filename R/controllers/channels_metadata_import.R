@@ -303,6 +303,14 @@ register_channels_metadata_import <- function(ctx) {
               merged_raw <- trimws(merge_rows$BreakInfo[i]  %||% "")
             }
             merged <- parse_merge_splits_config(merged_raw)
+            cfg_ch <- rv$channels[[nm]]
+            if (identical(cfg_ch$halo_label %||% "", "Halo")) {
+              merged <- vapply(merged, function(ref) {
+                if (grepl("(^|\\|)Halo($|\\|)", ref)) ref else paste0(ref, "|Halo")
+              }, character(1))
+              if (!grepl("(^|\\|)Halo($|\\|)", merge_name))
+                merge_name <- paste0(merge_name, "|Halo")
+            }
             if (!nzchar(merge_name) || !length(merged)) {
               n_skipped <- n_skipped + 1L
               next
@@ -315,7 +323,6 @@ register_channels_metadata_import <- function(ctx) {
             }
             max_id   <- if (length(existing))
               max(vapply(existing, \(m) m$id %||% 0L, integer(1))) else 0L
-            cfg_ch   <- rv$channels[[nm]]
             stale_labels <- stale_time_break_merge(cfg_ch, merge_name, merged_raw)
             is_stale <- length(stale_labels) > 0L
             if (is_stale) {
@@ -334,8 +341,12 @@ register_channels_metadata_import <- function(ctx) {
               else cfg_ch$model_metric %||% "activity"
             )
             new_spend <- stringr::str_replace_all(
-              merge_name, stringr::regex(act_kw, ignore_case = TRUE), spend_kw)
-            if (new_spend == merge_name) new_spend <- paste0(merge_name, "_", spend_kw)
+              sub("\\|Halo$", "", merge_name),
+              stringr::regex(act_kw, ignore_case = TRUE), spend_kw)
+            if (new_spend == sub("\\|Halo$", "", merge_name))
+              new_spend <- paste0(new_spend, "_", spend_kw)
+            if (identical(cfg_ch$halo_label %||% "", "Halo"))
+              new_spend <- paste0(sub("\\|Halo$", "", new_spend), "|Halo")
             merge_view <- infer_merge_view(merge_name, merged_raw)
             rv$channels[[nm]]$saved_merges <- c(existing, list(list(
               id = max_id + 1L, new_name = merge_name, merged = as.list(merged),

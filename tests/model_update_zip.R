@@ -40,9 +40,14 @@ write.csv(analytical, file.path(root, "Analytical Splits Extended.csv"),
           row.names = FALSE)
 write.csv(side_mapping, file.path(root, "Side Model Mapping.csv"), row.names = FALSE)
 write.csv(metadata, file.path(root, "Splits Metadata.csv"), row.names = FALSE)
+inputs_dir <- file.path(root, "Inputs")
+dir.create(inputs_dir)
+writeLines("Wrong,Period\nInput,2026-01-05",
+           file.path(inputs_dir, "Analytical Splits Extended.csv"))
 zip_path <- file.path(root, "deep_dives_splits_test.zip")
 zip::zipr(zip_path, c("Analytical Splits Extended.csv", "Side Model Mapping.csv",
-                      "Splits Metadata.csv"), root = root)
+                      "Splits Metadata.csv", "Inputs/Analytical Splits Extended.csv"),
+          root = root, mode = "mirror", include_directories = FALSE)
 
 pkg <- read_model_update_zip(zip_path)
 sap <- model_update_sap_by_channel(pkg$metadata)
@@ -54,6 +59,7 @@ remapped_sap <- remap_model_update_sap(
 )
 stopifnot(
   nrow(pkg$analytical) == 2L,
+  all(c("Split_A_2026Q2", "Split_B_2026Q2") %in% names(pkg$analytical)),
   inherits(pkg$analytical$Period, "Date"),
   identical(pkg$previous_label, "2026Q2"),
   identical(infer_previous_update_id(pkg$side_mapping,

@@ -123,9 +123,11 @@ register_setup_validation_views <- function(ctx) {
       
       list(checks = checks, overall = overall, mode = mode)
       
+    # Row counts are not a safe cache key: a replacement can change values
+    # while preserving dimensions. Upload-time content signatures avoid stale QA.
     }) %>% bindCache(
-      nrow(rv$main_data)  %||% 0L,
-      nrow(rv$analytical) %||% 0L,
+      rv$file_signatures$main %||% "main:missing",
+      rv$file_signatures$analytical %||% "analytical:missing",
       paste(rv$cross_cols, collapse = ","),
       input$app_mode %||% "build",
       cache = performance_cache
@@ -264,7 +266,7 @@ register_setup_validation_views <- function(ctx) {
     output$validation_card <- renderUI({
       state <- validation_view_state()
       severity <- state$severity
-      is_open <- !identical(severity, "ok")
+      is_open <- identical(severity, "blocker")
       title <- if (severity == "ok") "Validation OK"
       else if (state$rois_missing && state$base_ready) "ROIs by Channel missing"
       else if (severity == "warning") "Warnings found"
@@ -303,35 +305,20 @@ register_setup_validation_views <- function(ctx) {
         ),
         div(
           class = "setup-validation-body",
-          uiOutput(ns("validation_summary")),
+          div(
+            class = paste("qa-summary", paste0("qa-summary-", severity),
+                          if (state$rois_missing && state$base_ready)
+                            "qa-summary-roi-missing" else ""),
+            div(class = "qa-summary-main",
+                icon(if (severity == "ok") "circle-check"
+                     else if (severity == "warning") "triangle-exclamation"
+                     else if (severity == "blocker") "circle-xmark" else "clock",
+                     class = "qa-summary-icon"),
+                div(tags$strong(title),
+                    tags$span(state$message, class = "qa-summary-text"))),
+            tags$span(count_text, class = "qa-summary-count")
+          ),
           uiOutput(ns("file_comparison"))
-        )
-      )
-    })
-
-    output$validation_summary <- renderUI({
-      state <- validation_view_state()
-      severity <- state$severity
-      rois_missing <- state$rois_missing
-      base_ready <- state$base_ready
-      div(
-        class = paste("qa-summary", paste0("qa-summary-", severity),
-                      if (rois_missing && base_ready) "qa-summary-roi-missing" else ""),
-        div(class = "qa-summary-main",
-            icon(if (severity == "ok") "circle-check"
-                 else if (severity == "warning") "triangle-exclamation"
-                 else if (severity == "blocker") "circle-xmark" else "clock",
-                 class = "qa-summary-icon"),
-            div(tags$strong(if (severity == "ok") "Validation OK"
-                            else if (rois_missing && base_ready) "ROIs by Channel missing"
-                            else if (severity == "warning") "Warnings found"
-                            else if (severity == "blocker") "Action needed"
-                            else "Pending validation"),
-                tags$span(state$message, class = "qa-summary-text"))),
-        tags$span(
-          paste0(state$n_required_loaded, "/4 required",
-                 if (rois_missing) " | ROI values missing" else ""),
-          class = "qa-summary-count"
         )
       )
     })

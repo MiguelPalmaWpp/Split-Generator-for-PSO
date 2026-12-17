@@ -82,6 +82,15 @@ build_side_mapping_export_data <- function(res_list, channels_list = list(),
         ) %>%
         dplyr::select(dplyr::all_of(standard_cols))
     }
+
+    pre_splits <- unique(as.character(
+      snapshot_item$pre_act$VariableSplit %||% character(0)
+    ))
+    merge_targets <- export_saved_merge_targets(cfg)
+    rename_targets <- intersect(intersect(out$VariableSplit, pre_splits), merge_targets)
+    out$VariableSplit <- export_split_output_names(
+      out$VariableSplit, rename_targets, channel_name
+    )
     dplyr::select(out, dplyr::all_of(standard_cols))
   }))
   result <- if (length(rows)) dplyr::bind_rows(rows) else NULL
@@ -96,8 +105,23 @@ build_side_mapping_export_data <- function(res_list, channels_list = list(),
   }
   if (is.null(result) || !nrow(result)) return(NULL)
 
-  result %>%
+  result <- result %>%
     dplyr::arrange(.data$VariableSplit, .data$MainModelVariableName) %>%
     dplyr::distinct(.data$VariableSplit, .data$MainModelVariableName, .keep_all = TRUE) %>%
     dplyr::select(dplyr::all_of(standard_cols))
+
+  conflicts <- result %>%
+    dplyr::distinct(.data$VariableSplit, .data$MainModelVariableName) %>%
+    dplyr::count(.data$VariableSplit, name = "main_variable_count") %>%
+    dplyr::filter(.data$main_variable_count > 1L)
+  if (nrow(conflicts)) {
+    examples <- utils::head(conflicts$VariableSplit, 5L)
+    stop(
+      "Side Model Mapping has VariableSplit values assigned to multiple ",
+      "MainModelVariableName values. Resolve these collisions before export. ",
+      "Examples: ", paste(examples, collapse = "; "),
+      call. = FALSE
+    )
+  }
+  result
 }

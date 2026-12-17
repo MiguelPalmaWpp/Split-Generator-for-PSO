@@ -17,7 +17,8 @@ stopifnot(identical(source_qa_eligible_names(data.frame(
 )), c("curve a", "curve b")))
 
 run_setup_upload_fixture <- function(mismatch = FALSE, function_form = "S-Origin",
-                                     rae_variable_name = "Social Impressions") {
+                                     rae_variable_name = "Social Impressions",
+                                     verify_source_lifecycle = FALSE) {
   root <- tempfile("setup-module-")
   dir.create(root)
   on.exit(unlink(root, recursive = TRUE), add = TRUE)
@@ -65,6 +66,14 @@ run_setup_upload_fixture <- function(mismatch = FALSE, function_form = "S-Origin
     session$setInputs(file_details = upload(paths[[4L]]))
     session$flushReact()
     returned <- session$getReturned()
+    staged_sources <- returned$data()$source_files
+    stopifnot(all(c("main", "analytical", "vof", "details") %in%
+                    names(staged_sources)))
+    for (kind in names(staged_sources)) {
+      stopifnot(file.exists(staged_sources[[kind]]$path),
+                identical(unname(tools::md5sum(staged_sources[[kind]]$path)),
+                          unname(tools::md5sum(paths[[match(kind, c("main", "analytical", "vof", "details"))]]))))
+    }
     qa <- returned$qa_status()
     source_qa <- returned$source_qa()
     index <- returned$media_index()
@@ -109,11 +118,56 @@ run_setup_upload_fixture <- function(mismatch = FALSE, function_form = "S-Origin
       returned$set_qa_channels(index$channels, returned$data()$data_signature)
       session$flushReact()
       stopifnot(isTRUE(returned$config()$source_qa_passed))
+
+      if (isTRUE(verify_source_lifecycle)) {
+        previous_path <- returned$data()$source_files$main$path
+        replacement_path <- file.path(root, "rae-replacement.csv")
+        replacement_rae <- rae
+        replacement_rae$Geography <- "CA"
+        utils::write.csv(replacement_rae, replacement_path, row.names = FALSE)
+        session$setInputs(file_main = upload(replacement_path))
+        session$flushReact()
+        current_path <- returned$data()$source_files$main$path
+        stopifnot(file.exists(current_path), !identical(previous_path, current_path),
+                  !file.exists(previous_path),
+                  identical(unname(tools::md5sum(current_path)),
+                            unname(tools::md5sum(replacement_path))),
+                  identical(returned$validation_status(), "red"))
+      }
+
+      archive_dir <- file.path(root, "legacy-archive")
+      dir.create(archive_dir)
+      archive_outputs <- c("Analytical Splits Extended.csv", "Side Model Mapping.csv",
+                           "Splits Metadata.csv")
+      for (archive_output in archive_outputs) {
+        utils::write.csv(data.frame(Value = 1),
+                         file.path(archive_dir, archive_output), row.names = FALSE)
+      }
+      archive_zip <- file.path(root, "legacy-results.zip")
+      zip::zipr(archive_zip, archive_outputs, root = archive_dir)
+      active_signature <- returned$data()$data_signature
+      session$setInputs(restore_session_zip = upload(archive_zip))
+      session$flushReact()
+      stopifnot(identical(returned$data()$data_signature, active_signature),
+                identical(names(returned$media_index()$channels),
+                          "Social Impressions --Direct"),
+                is.null(output$restore_session_preview),
+                !file.exists(archive_zip))
+      if (isTRUE(verify_source_lifecycle)) {
+        session$setInputs(remove_base_file = "main")
+        session$flushReact()
+        stopifnot(is.null(returned$data()$source_files$main), !file.exists(current_path),
+                  returned$qa_status()$required_loaded == 3L,
+                  !returned$qa_status()$files_ready,
+                  identical(returned$validation_status(), "pending"),
+                  !is.null(output$validation_card),
+                  !is.null(output$file_comparison))
+      }
     }
   })
 }
 
-run_setup_upload_fixture()
+run_setup_upload_fixture(verify_source_lifecycle = TRUE)
 run_setup_upload_fixture(mismatch = TRUE)
 run_setup_upload_fixture(mismatch = TRUE, function_form = "Linear")
 run_setup_upload_fixture(mismatch = TRUE, function_form = "Log")

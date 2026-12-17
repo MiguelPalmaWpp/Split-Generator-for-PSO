@@ -59,4 +59,19 @@ stopifnot(
   identical(index$vof_contract$IsModelled, TRUE)
 )
 
+modern_vof <- vof[1, , drop = FALSE]
+modern_vof$Type <- "Media"
+modern_vof$VofVariableName <- active_name
+modern_vof$VofComplement <- ""
+modern_vof$GeographyFilter <- "Include|Exact"
+modern_vof$GeographyGroup <- "Halo"
+modern_index <- build_media_index(
+  main_data = main_data[main_data$VariableName == "Social Impressions", , drop = FALSE],
+  analytical = analytical,
+  vof_df = modern_vof,
+  model_details = details[1, , drop = FALSE],
+  cross_cols = "Geography"
+)
+stopifnot(identical(modern_index$channels[[active_name]]$halo_label, "Halo"))
+
 cat("MEDIA_VARIABLE_INDEX_SERVICE_OK\n")

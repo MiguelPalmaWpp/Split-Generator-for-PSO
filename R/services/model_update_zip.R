@@ -4,13 +4,13 @@
 read_model_update_zip <- function(path) {
   if (is.null(path) || !file.exists(path)) stop("Select a results ZIP first.")
   entries <- utils::unzip(path, list = TRUE)$Name
-  basenames <- basename(entries)
+  root_entries <- entries[!grepl("[/\\\\]", entries)]
   required <- c(
     analytical = "Analytical Splits Extended.csv",
     side_mapping = "Side Model Mapping.csv",
     metadata = "Splits Metadata.csv"
   )
-  positions <- match(unname(required), basenames)
+  positions <- match(unname(required), root_entries)
   names(positions) <- names(required)
   missing <- names(required)[is.na(positions)]
   if (length(missing)) {
@@ -21,7 +21,7 @@ read_model_update_zip <- function(path) {
   temp_dir <- tempfile("pso_model_update_")
   dir.create(temp_dir)
   on.exit(unlink(temp_dir, recursive = TRUE), add = TRUE)
-  selected <- entries[positions]
+  selected <- root_entries[positions]
   utils::unzip(path, files = selected, exdir = temp_dir, junkpaths = TRUE)
   extracted <- file.path(temp_dir, basename(selected))
   names(extracted) <- names(required)

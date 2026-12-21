@@ -358,13 +358,16 @@ register_export_review <- function(ctx) {
                       "Activity, spend and ROI totals with split order per split",
                       dims$activity),
           mk_file_row("code-branch",    "teal",   export_file_names$split_composition,
-                      "When SAP merges exist: components, activity and spend per period",
+                      "When SAP creates new split names: components, activity and spend per period",
                       dims$composition),
           div(class = "export-file-group-title",
               icon("gear", class = "icon-blue-sm"), "Metadata"),
           mk_file_row("gear",           "amber",  export_file_names$channel_config,
                       "Global split order, merges, breaks, renames and channel metadata",
-                      dims$config)
+                      dims$config),
+          mk_file_row("bell",           "amber",  export_file_names$message_log,
+                      "Messages, warnings and errors shown in this session",
+                      NULL)
         )
       )
     })

@@ -153,7 +153,7 @@ register_setup_validation_views <- function(ctx) {
     
     output$suffix_preview <- renderUI({
       mode   <- input$app_mode %||% "build"
-      preset <- input$period_preset %||% "last52"
+      preset <- current_preset()
       lbl    <- if (identical(input$app_mode, "update"))
         input$update_label_update %||% "" else input$update_label %||% "Last52w"
       

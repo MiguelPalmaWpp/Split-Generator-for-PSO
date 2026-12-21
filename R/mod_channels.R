@@ -475,7 +475,6 @@ mod_channels_server <- function(id, data, media_index, config = reactive(list())
           rv$channels[[nm]]$vof_component_rules <- new_cfg$vof_component_rules %||% list()
           rv$channels[[nm]]$vof_filter_summary <- new_cfg$vof_filter_summary %||% ""
           rv$channels[[nm]]$vof_filter_groups <- new_cfg$vof_filter_groups %||% list()
-          rv$channels[[nm]]$vof_time_breaks   <- new_cfg$vof_time_breaks %||% list()
           rv$channels[[nm]]$media_channel     <- new_cfg$media_channel %||% ""
           rv$channels[[nm]]$sub_channel       <- new_cfg$sub_channel %||% ""
           rv$channels[[nm]]$effect            <- new_cfg$effect %||% ""
@@ -570,7 +569,7 @@ mod_channels_server <- function(id, data, media_index, config = reactive(list())
       }
       if (!is.null(rv$selected) && rv$selected %in% names(rv$channels)) {
         rv$channels[[rv$selected]]$split_columns <-
-          isolate(input$splits_selected) %||% c("VariableName")
+          ensure_variable_name(isolate(input$splits_selected))
       }
       for (nm in names(rv$channels)) dirty_channels[[nm]] <- FALSE
       showNotification(paste0("Split order saved for ", length(rv$channels), " channel(s)."),
@@ -628,8 +627,30 @@ mod_channels_server <- function(id, data, media_index, config = reactive(list())
           with_merges = length(with_merges)
         )
       }),
+      # A channel is saved once its split order was saved, imported, or restored
+      # and nothing changed afterwards.
+      save_status = reactive({
+        included <- names(rv$channels)
+        list(
+          included = included,
+          unsaved = included[!vapply(included, \(nm) isFALSE(dirty_channels[[nm]]), logical(1))],
+          not_included = setdiff(names(rv$available_channels), included)
+        )
+      }),
       update_merges = function(nm, merges) {
         rv$channels[[nm]]$saved_merges <- merges
+      },
+      relabel_merges = function(old, new) {
+        for (nm in names(rv$channels)) {
+          merges <- rv$channels[[nm]]$saved_merges %||% list()
+          if (!length(merges)) next
+          rv$channels[[nm]]$saved_merges <- relabel_sap_entries(
+            merges, old, new, cfg_metric_keywords(rv$channels[[nm]])
+          )
+        }
+        clear_manager_channel_cache()
+        clear_preview_caches(cards = TRUE)
+        invisible(TRUE)
       },
       restore_channels = function(channels) {
         mi <- media_index()
@@ -647,8 +668,20 @@ mod_channels_server <- function(id, data, media_index, config = reactive(list())
           channels[[nm]] %||% mi$channels[[nm]]
         })
         names(rv$channels) <- restored_names
+        renamed <- restored_names[vapply(rv$channels, function(cfg) {
+          !identical(drop_variable_name_alias(cfg), cfg)
+        }, logical(1))]
+        if (length(renamed)) {
+          rv$channels[renamed] <- lapply(rv$channels[renamed], drop_variable_name_alias)
+          showNotification(
+            paste0("VariableName renames were removed. Reprocess and review saved SAP for: ",
+                   paste(renamed, collapse = ", ")),
+            type = "warning", duration = 15
+          )
+        }
         rv$selected <- restored_names[1L] %||% NULL
         for (nm in ls(dirty_channels, all.names = TRUE)) dirty_channels[[nm]] <- NULL
+        for (nm in restored_names) dirty_channels[[nm]] <- FALSE
         clear_preview_caches(cards = TRUE)
         clear_manager_channel_cache()
         invisible(TRUE)

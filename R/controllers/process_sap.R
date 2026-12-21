@@ -9,6 +9,7 @@ register_process_sap <- function(ctx) {
       nm <- req(input$channel_select); req(valid_nm(nm))
       if (is.null(plan)) return()
       names(plan) <- clean_sap_column_names(names(plan))
+      plan <- rename_legacy_sap_column(plan)
       plan <- hydrate_sap_variable_split(
         plan,
         tryCatch(isolate(current_model_data()), error = function(e) NULL)
@@ -33,7 +34,7 @@ register_process_sap <- function(ctx) {
       names(plan) <- sub("^<U\\+FEFF>", "", names(plan))
       names(plan) <- sub("^Ã¯\\.\\.", "", names(plan))
 
-      missing_cols <- setdiff(c("VariableSplit", "MergeName"), names(plan))
+      missing_cols <- setdiff(c("VariableSplit", "SAP"), names(plan))
       if (length(missing_cols) > 0) {
         showNotification(paste("Missing columns:", paste(missing_cols, collapse = ", "),
                                "| Parsed:", paste(names(plan), collapse = ", ")),
@@ -41,27 +42,32 @@ register_process_sap <- function(ctx) {
       }
 
       plan$VariableSplit <- trimws(as.character(plan$VariableSplit))
-      plan$MergeName <- trimws(as.character(plan$MergeName))
+      plan$SAP <- trimws(as.character(plan$SAP))
 
-      plan_active <- plan[!is.na(plan$MergeName) &
-                            nzchar(plan$MergeName) &
-                            !is.na(plan$VariableSplit) &
-                            nzchar(plan$VariableSplit), ]
-      if (nrow(plan_active) == 0) return()
-
-      reused_names <- sap_merge_name_collisions(plan_active)
-      if (length(reused_names)) {
+      # A named row without a resolved split must not be dropped silently.
+      has_sap <- !is.na(plan$SAP) & nzchar(plan$SAP)
+      has_split <- !is.na(plan$VariableSplit) & nzchar(plan$VariableSplit)
+      if (!any(has_sap) || any(has_sap & !has_split)) {
         showNotification(
-          paste0(
-            "SAP upload not applied for ", nm, ". Change the MergeName to a new, unique name; ",
-            length(reused_names), " target(s) reuse a pre-SAP split name: ",
-            paste(utils::head(reused_names, 3L), collapse = " | "),
-            ". Update the SAP file and upload it again. No changes were applied."
-          ),
-          type = "warning", duration = 15
+          if (!any(has_sap)) {
+            "SAP not applied: the SAP column is empty. Assign a SAP name to the splits to aggregate."
+          } else {
+            paste0(
+              "SAP not applied: ", sum(has_sap & !has_split),
+              " row(s) do not match a split of this channel and view. ",
+              "Use the VariableSplit values shown in the table, including VariableName."
+            )
+          },
+          type = "error", duration = 12
         )
         return()
       }
+
+      plan_active <- plan[!is.na(plan$SAP) &
+                            nzchar(plan$SAP) &
+                            !is.na(plan$VariableSplit) &
+                            nzchar(plan$VariableSplit), ]
+      if (nrow(plan_active) == 0) return()
 
       current_splits <- tryCatch(
         unique(as.character(isolate(current_model_data())$VariableSplit)),
@@ -85,8 +91,40 @@ register_process_sap <- function(ctx) {
       res         <- results_store[[nm]]; req(res)
       cfg         <- channels()[[nm]]
       view_filter <- input$period_filter %||% "focus"
-      groups      <- split(plan_active, trimws(as.character(plan_active$MergeName)))
-      set_hist(nm, c(get_hist(nm), list(results_store[[nm]])))
+      manifest <- res$split_manifest %||% tibble::tibble()
+      view_splits <- function(manifest) {
+        if (!all(c("Role", "PeriodScope", "VariableSplit") %in% names(manifest))) {
+          return(character(0))
+        }
+        unique(manifest$VariableSplit[manifest$Role == "modeled" &
+                                        manifest$PeriodScope == view_filter])
+      }
+      clean <- clean_store[[nm]] %||% list()
+      prepared <- prepare_sap_groups(
+        plan_active, available = union(current_splits, view_splits(manifest)),
+        originals = view_splits(clean$split_manifest),
+        occupied = union(names(res$rag), names(clean$rag))
+      )
+      if (!is.null(prepared$error)) {
+        showNotification(
+          paste0("SAP not applied for ", nm, ": ", prepared$error,
+                 ". No changes were applied."),
+          type = "error", duration = 15
+        )
+        return()
+      }
+      groups <- prepared$groups
+      if (!length(groups)) {
+        showNotification("SAP has nothing to aggregate: every SAP name equals its own VariableSplit.",
+                         type = "warning", duration = 8)
+        return()
+      }
+      # One upload can hold several groups; keep what Undo must bring back.
+      previous <- res
+      attr(previous, "sap_state") <- list(
+        log = get_log(nm), saved = channels()[[nm]]$saved_merges %||% list()
+      )
+      set_hist(nm, c(get_hist(nm), list(previous)))
       new_log <- list(); new_saved <- list(); n_skipped <- 0L
 
       withProgress(message = "Applying Splits Aggregation Plan...", value = 0, {
@@ -97,7 +135,7 @@ register_process_sap <- function(ctx) {
             merge_name <- paste0(merge_name, "|Halo")
           }
           incProgress(1 / length(groups))
-          selected_splits <- unique(trimws(as.character(grp$VariableSplit)))
+          selected_splits <- unique(trimws(as.character(grp)))
           selected_splits <- selected_splits[nzchar(selected_splits)]
           selected_splits <- selected_splits[!is.na(selected_splits)]
           act_kw   <- cfg$activity_keyword %||% "Impressions"
@@ -122,7 +160,7 @@ register_process_sap <- function(ctx) {
                            VariableSplit %in% selected_splits,
                            period == merge_view))) {
             n_skipped <- n_skipped + 1L
-            showNotification(paste0("'", merge_name, "': no data â€” skipped."),
+            showNotification(paste0("'", merge_name, "': no data - skipped."),
                              type = "warning", duration = 5); next
           }
 
@@ -147,6 +185,17 @@ register_process_sap <- function(ctx) {
                               view = merge_view, spend_merged = as.list(matching_cost),
                               new_spend_name = new_spend_name, metric = merge_metric)
           res     <- apply_single_merge(res, merge_entry, cfg)
+          if (!isTRUE(attr(res, "merge_status")$applied)) {
+            n_skipped <- n_skipped + 1L
+            next
+          }
+          applied_rows <- res$split_manifest
+          paired_name <- if ("PairedVariableSplit" %in% names(applied_rows)) {
+            applied_rows$PairedVariableSplit[applied_rows$Role == "modeled" &
+                                               applied_rows$VariableSplit == merge_name]
+          } else character(0)
+          if (!identical(merge_metric, "spend") && length(paired_name) &&
+              nzchar(paired_name[[1]])) new_spend_name <- paired_name[[1]]
           new_log <- c(new_log, list(list(
             merged = selected_splits, new_name = merge_name, view = merge_view,
             spend_merged = matching_cost, new_spend_name = new_spend_name,
@@ -164,7 +213,7 @@ register_process_sap <- function(ctx) {
         existing <- channels()[[nm]]$saved_merges %||% list()
         max_id   <- if (length(existing)) max(sapply(existing, \(m) m$id %||% 0L)) else 0L
         for (i in seq_along(new_saved)) new_saved[[i]]$id <- max_id + i
-        saved_after <- c(existing, new_saved)
+        saved_after <- consolidate_saved_merges(c(existing, new_saved))
         update_merges(nm, saved_after)
         mark_result_current(nm, cfg, saved_after)
       }
@@ -172,7 +221,7 @@ register_process_sap <- function(ctx) {
       showNotification(
         paste0(n_ok, " aggregation group(s) applied",
                if (n_skipped > 0) paste0(" (", n_skipped, " skipped)") else "",
-               if (!is.null(update_merges) && n_ok > 0) " â€” saved to config." else "."),
+               if (!is.null(update_merges) && n_ok > 0) " - saved to config." else "."),
         type = if (n_ok > 0) "message" else "warning")
     }
 
@@ -233,6 +282,8 @@ register_process_sap <- function(ctx) {
                     paste0("Matched ", x$matched_count %||% 0L, "/",
                            x$requested_count %||% 0L,
                            if (nzchar(x$view %||% "")) paste0(" | ", x$view) else "")),
+          if (nzchar(x$reason %||% ""))
+            tags$small(class = "text-muted", x$reason),
           if (length(missing))
             tags$small(class = "text-muted",
                        paste0("Missing: ", paste(utils::head(missing, 3), collapse = " | "),
@@ -266,18 +317,23 @@ register_process_sap <- function(ctx) {
       if (!length(hist)) {
         showNotification("No merges to undo.", type = "warning"); return()
       }
-      set_res(nm, hist[[length(hist)]]); set_hist(nm, hist[-length(hist)])
+      previous <- hist[[length(hist)]]
+      sap_state <- attr(previous, "sap_state")
+      attr(previous, "sap_state") <- NULL
+      set_res(nm, previous); set_hist(nm, hist[-length(hist)])
       log <- get_log(nm)
-      if (length(log) > 0) set_log(nm, log[-length(log)])
+      if (!is.null(sap_state)) set_log(nm, sap_state$log)
+      else if (length(log) > 0) set_log(nm, log[-length(log)])
       if (!is.null(update_merges)) {
         existing <- channels()[[nm]]$saved_merges %||% list()
         if (length(existing) > 0) {
-          saved_after <- existing[-length(existing)]
+          saved_after <- if (!is.null(sap_state)) sap_state$saved else
+            existing[-length(existing)]
           update_merges(nm, saved_after)
           mark_result_current(nm, channels()[[nm]], saved_after)
         }
       }
-      showNotification("Last merge undone \u2014 removed from config.", type = "message")
+      showNotification("Last SAP undone \u2014 removed from config.", type = "message")
     })
     # Reset merges
     observeEvent(input$btn_reset_merges, {
@@ -340,7 +396,7 @@ register_process_sap <- function(ctx) {
                             vb,
                             if (is_last) tags$span("latest", class = "latest-marker")),
                         tags$div(class = "merge-splits-text",
-                                 paste(strip_common_prefix(m$merged), collapse = " + "))))
+                                 paste(m$merged, collapse = " + "))))
               })),
           div(class = "d-flex gap-2",
               if (length(hist) > 0)

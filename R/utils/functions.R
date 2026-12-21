@@ -391,6 +391,7 @@ apply_dimension_aliases <- function(d, dimension_aliases) {
     source <- trimws(as.character(als$source %||% ""))
     alias <- trimws(as.character(als$alias %||% ""))
     if (!nzchar(source) || !nzchar(alias) || identical(source, alias)) next
+    if (identical(source, "VariableName")) next
     if (!source %in% names(d)) next
     if (alias %in% names(d) && !identical(alias, source)) next
     d[[alias]] <- d[[source]]

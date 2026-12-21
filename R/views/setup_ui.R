@@ -106,6 +106,7 @@ build_setup_ui <- function(id) {
         div(
           class = "setup-global-main",
           uiOutput(ns("update_label_ui")),
+          uiOutput(ns("update_label_hint")),
         conditionalPanel(
           condition = sprintf("input['%s'] != 'update'", ns("app_mode")),
           div(class = "mb-2",

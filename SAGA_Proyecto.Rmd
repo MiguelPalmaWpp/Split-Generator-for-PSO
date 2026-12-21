@@ -37,7 +37,7 @@ Una variable de modelo puede corresponder a múltiples componentes de medios, pe
 | Modeled | Métrica que efectivamente fue modelada: Activity o Spend/Cost. |
 | ForIndices | Métrica acompañante usada para índices cuando existe una pareja compatible. |
 | Split | Serie resultante de aplicar filtros, período y granularidad a una variable fuente. |
-| SAP | *Splits Aggregation Plan*: instrucciones para agregar splits mediante `MergeName`. |
+| SAP | *Splits Aggregation Plan*: instrucciones para agregar splits mediante la columna `SAP`. |
 | Focus / Non-Focus | Vistas de períodos según la configuración de reporte del modelo. |
 | Total Check | Reconciliación entre Analytical, RAE efectivo y splits finales Modeled. |
 
@@ -95,7 +95,7 @@ Cada canal pasa por un pipeline común. Se filtra el RAE según variables, fecha
 
 ### Splits Aggregation Plan (SAP)
 
-El SAP descarga una tabla con `VariableSplit`, dimensiones efectivas del Split Order, `MergeName` y estadísticas de la métrica modelada. Las dimensiones son informativas; `VariableSplit` sigue siendo la llave técnica y `MergeName` define qué filas se agregan. Los merges se aplican a Modeled y su relación con ForIndices se mantiene mediante el contrato del procesamiento. Un split ya agregado puede participar en otra agregación; en la granularidad resultante se conserva el valor común o se muestra `Multiple` cuando los componentes difieren. Los planes legacy basados en `VariableSplit` o `Split` se aceptan mediante adaptación.
+El SAP descarga una tabla con `VariableSplit`, `VariableName`, dimensiones efectivas del Split Order, `SAP` y estadísticas de la métrica modelada. Las dimensiones son informativas; `VariableSplit` sigue siendo la llave técnica y `SAP` define qué filas se agregan. Los merges se aplican a Modeled y su relación con ForIndices se mantiene mediante el contrato del procesamiento. Un split ya agregado puede participar en otra agregación; en la granularidad resultante se conserva el valor común o se muestra `Multiple` cuando los componentes difieren. Los planes legacy basados en `VariableSplit` o `Split` se aceptan mediante adaptación.
 
 ### Estados operativos
 

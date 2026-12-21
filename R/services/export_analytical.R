@@ -1,5 +1,7 @@
 # Build Analytical Extended from source columns and prepared channel snapshots.
-# Include original pre-SAP components and final aggregates once each; do not
+# Include original pre-SAP components and final aggregates once each. When an
+# aggregate keeps a component's name, that column holds the aggregate, matching
+# Side Model Mapping and Seed For Indices. Do not
 # emit intermediate aggregation levels. CSV and RData use this same result.
 export_saved_merge_targets <- function(cfg) {
   merges <- cfg$saved_merges %||% list()
@@ -16,13 +18,6 @@ export_saved_merge_targets <- function(cfg) {
   }), use.names = FALSE)
   targets <- trimws(as.character(targets))
   unique(targets[!is.na(targets) & nzchar(targets)])
-}
-
-export_split_output_names <- function(split_names, occupied_names, channel_name) {
-  split_names <- as.character(split_names)
-  collision <- !is.na(split_names) & split_names %in% occupied_names
-  split_names[collision] <- paste0(split_names[collision], "_", channel_name)
-  split_names
 }
 
 build_analytical_extended_data <- function(d, res_list, channels_list, gcfg,
@@ -117,6 +112,12 @@ build_analytical_extended_data <- function(d, res_list, channels_list, gcfg,
     final_for_indices <- unique(as.character(final_for_indices))
     pre_for_indices <- unique(as.character(pre_for_indices))
     merge_targets <- export_saved_merge_targets(channels_list[[channel_name]] %||% list())
+    manifest <- result_item$split_manifest
+    if (all(c("PairKey", "VariableSplit") %in% names(manifest))) {
+      merge_targets <- union(merge_targets, manifest$VariableSplit[
+        startsWith(as.character(manifest$PairKey), "merge||")
+      ])
+    }
     final_cols <- final_cols[!is.na(final_cols) & nzchar(final_cols)]
     pre_cols <- pre_cols[!is.na(pre_cols) & nzchar(pre_cols)]
     final_for_indices <- final_for_indices[
@@ -128,7 +129,10 @@ build_analytical_extended_data <- function(d, res_list, channels_list, gcfg,
     if (!length(pre_cols)) pre_cols <- final_cols
 
     clean_rag <- channel_snapshot$clean$rag %||% result_item$rag
-    result <- join_split_columns(result, clean_rag, pre_cols, channel_name)
+    result <- join_split_columns(
+      result, clean_rag,
+      setdiff(pre_cols, intersect(final_cols, merge_targets)), channel_name
+    )
     final_cols_to_join <- unique(c(
       setdiff(final_cols, pre_cols),
       intersect(final_cols, merge_targets)
@@ -140,7 +144,9 @@ build_analytical_extended_data <- function(d, res_list, channels_list, gcfg,
       intersect(final_for_indices, merge_targets)
     ))
     result <- join_split_columns(
-      result, clean_rag, pre_for_indices, channel_name
+      result, clean_rag,
+      setdiff(pre_for_indices, intersect(final_for_indices, merge_targets)),
+      channel_name
     )
     result <- join_split_columns(
       result, result_item$rag, final_for_indices_to_join, channel_name

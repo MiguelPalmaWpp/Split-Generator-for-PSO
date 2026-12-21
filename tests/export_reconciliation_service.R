@@ -64,4 +64,11 @@ stopifnot(
   is.na(merged$Campaign)
 )
 
+composition <- extract_composition_merges(list(saved_merges = list(
+  list(active = TRUE, new_name = "AB", merged = c("A", "B")),
+  list(active = TRUE, new_name = "C", merged = c("C", "D")),
+  list(active = TRUE, new_name = "AB_Before Q1", merged = c("A_Before Q1", "B_Before Q1"))
+)))
+stopifnot(length(composition) == 1L, composition[[1]]$MergedSplitName == "AB")
+
 cat("EXPORT_RECONCILIATION_SERVICE_OK\n")

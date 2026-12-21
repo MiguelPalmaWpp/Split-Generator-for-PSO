@@ -42,6 +42,8 @@ api.on('draw', paintBlue);
 /* ── Tab disabling ────────────────────────────────────────────────────────
  Called from server.R via session$sendCustomMessage("setTabsDisabled", ...)
  ─────────────────────────────────────────────────────────────────────── */
+Shiny.addCustomMessageHandler('scrollToTop', function(msg) { window.scrollTo(0, 0); });
+
 Shiny.addCustomMessageHandler('setTabsDisabled', function(msg) {
 var tabs = ['channels', 'process', 'export'];
 
@@ -77,49 +79,6 @@ if (msg.disabled) {
 }
 });
 
-/* ── Notification panel — force top-right position ───────────────────────
- Uses setProperty('!important') to override Shiny's own inline styles.
- CSS rules alone cannot win against inline styles — this approach can.
- ─────────────────────────────────────────────────────────────────────── */
-$(document).ready(function () {
-
-function forceNotifPosition() {
-  var panel = document.querySelector('.shiny-notification-panel');
-  if (!panel) return;
-  panel.style.setProperty('top',    '120px',  'important');
-  panel.style.setProperty('bottom', 'auto',   'important');
-  panel.style.setProperty('right',  '20px',   'important');
-  panel.style.setProperty('left',   'auto',   'important');
-  panel.style.setProperty('width',  '340px',  'important');
-  panel.style.setProperty('z-index','99999',  'important');
-}
-
-// Run once immediately (in case panel already exists)
-forceNotifPosition();
-
-// Watch for panel being added or modified
-var observer = new MutationObserver(function (mutations) {
-  for (var i = 0; i < mutations.length; i++) {
-    var nodes = mutations[i].addedNodes;
-    for (var j = 0; j < nodes.length; j++) {
-      if (nodes[j].classList &&
-          nodes[j].classList.contains('shiny-notification-panel')) {
-        forceNotifPosition();
-      }
-    }
-  }
-  // Also check if panel exists but wasn't the added node
-  forceNotifPosition();
-});
-
-observer.observe(document.body, {
-  childList : true,
-  subtree   : true
-});
-
-});
-
-
 /* ── MFF badge colors ───────────────────────────────────────────────── */
 $(document).ready(function () {
 $('<style id="mff-badge-style">').html(
@@ -154,7 +113,7 @@ if (label) label.textContent = 'No file selected';
 });
 
 window.clearOperationNotifications = function () {
-  var panel = document.querySelector('.shiny-notification-panel');
+  var panel = document.getElementById('shiny-notification-panel');
   if (panel) panel.replaceChildren();
 };
 
@@ -181,8 +140,8 @@ setTimeout(function () {
     .tables({ visible: true, api: true })
     .columns.adjust();
 
-  $.fn.dataTable.tables({ visible: true, api: true }).every(function () {
-    var api = this;
+  $($.fn.dataTable.tables(true)).each(function () {
+    var api = new $.fn.dataTable.Api(this);
     if (api.scroller && typeof api.scroller.measure === 'function') {
       api.scroller.measure();
     }
@@ -467,5 +426,177 @@ $(document).on('shiny:value shiny:bound', adjustVisibleDataTables);
       detail: this.files.length + (this.files.length === 1 ? ' file selected' : ' files selected'),
       progress: null
     });
+  });
+})();
+
+/* Message center: visible messages, history panel, and busy indicator ------ */
+(function () {
+  var MAX_VISIBLE = 4;
+  var BASE_MS = { message: 6000, warning: 9000, error: 15000 };
+  var LABELS = { message: 'Info', warning: 'Warning', error: 'Error' };
+  var history = [];
+  var unread = 0;
+
+  function el(id) { return document.getElementById(id); }
+  function node(tag, cls, text) {
+    var out = document.createElement(tag);
+    if (cls) out.className = cls;
+    if (text != null) out.textContent = text;
+    return out;
+  }
+  function clock(ms) {
+    return new Date(ms).toLocaleTimeString([], {
+      hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+  }
+
+  /* --- Visible messages --- */
+  function removeToast(toast) {
+    if (!toast || toast.classList.contains('is-leaving')) return;
+    clearTimeout(toast.timer);
+    toast.classList.add('is-leaving');
+    setTimeout(function () { toast.remove(); }, 900);
+  }
+  function showToast(msg) {
+    var area = el('app-toasts');
+    if (!area) return;
+    var toast = node('div', 'app-toast type-' + msg.type);
+    toast.setAttribute('role', msg.type === 'error' ? 'alert' : 'status');
+    var head = node('div', 'app-toast-head');
+    head.appendChild(node('strong', null, LABELS[msg.type]));
+    head.appendChild(node('span', null, msg.origin + ' - ' + clock(msg.time)));
+    var close = node('button', 'app-close', '\u00d7');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Close');
+    close.onclick = function () { removeToast(toast); };
+    head.appendChild(close);
+    var body = node('div', 'app-toast-body');
+    if (msg.html) body.innerHTML = msg.html; else body.textContent = msg.text;
+    toast.appendChild(head);
+    toast.appendChild(body);
+
+    // Long messages stay longer; the pointer over a message stops its timer.
+    var duration = Math.max(BASE_MS[msg.type], msg.text.split(/\s+/).length * 400);
+    function arm() {
+      if (msg.sticky) return;
+      clearTimeout(toast.timer);
+      toast.timer = setTimeout(function () { removeToast(toast); }, duration);
+    }
+    toast.onmouseenter = function () { clearTimeout(toast.timer); };
+    toast.onmouseleave = arm;
+    area.appendChild(toast);
+    var visible = area.querySelectorAll('.app-toast:not(.is-leaving)');
+    for (var i = 0; i < visible.length - MAX_VISIBLE; i++) removeToast(visible[i]);
+    arm();
+  }
+
+  /* --- History panel --- */
+  function renderCount() {
+    var badge = el('app-messages-count');
+    if (!badge) return;
+    badge.textContent = unread;
+    badge.hidden = unread === 0;
+  }
+  function renderHistory() {
+    var list = el('app-messages-list');
+    if (!list) return;
+    var type = el('app-messages-filter').value;
+    var rows = history.filter(function (m) { return type === 'all' || m.type === type; });
+    list.replaceChildren();
+    if (!rows.length) list.appendChild(node('p', 'app-messages-empty', 'No messages yet.'));
+    rows.slice().reverse().forEach(function (m) {
+      var row = node('div', 'app-messages-row type-' + m.type);
+      var head = node('div', 'app-messages-row-head');
+      head.appendChild(node('strong', null, LABELS[m.type]));
+      head.appendChild(node('span', null, m.origin));
+      head.appendChild(node('span', null, clock(m.time)));
+      row.appendChild(head);
+      row.appendChild(node('div', null, m.text));
+      list.appendChild(row);
+    });
+  }
+  function togglePanel(open) {
+    el('app-messages-panel').hidden = !open;
+    if (open) {
+      unread = 0;
+      renderCount();
+      renderHistory();
+      // The history already lists them and they would cover the panel.
+      document.querySelectorAll('.app-toast').forEach(function (t) { t.remove(); });
+    }
+  }
+  $(document).on('click', '#app-messages-open', function () {
+    togglePanel(el('app-messages-panel').hidden);
+  });
+  $(document).on('click', '#app-messages-close', function () { togglePanel(false); });
+  $(document).on('change', '#app-messages-filter', renderHistory);
+
+  Shiny.addCustomMessageHandler('appMessage', function (msg) {
+    if (!LABELS[msg.type]) msg.type = 'message';
+    if (msg.record) {
+      history.push(msg);
+      var open = !el('app-messages-panel').hidden;
+      if (open) renderHistory(); else if (msg.type !== 'message') unread += 1;
+      renderCount();
+    }
+    if (msg.toast && el('app-messages-panel').hidden) showToast(msg);
+  });
+
+  /* --- Busy indicator: covers every computation without its own window --- */
+  var busySince = null;
+  var ticker = null;
+  function progressText(selector) {
+    var nodes = document.querySelectorAll('#shiny-notification-panel ' + selector);
+    return nodes.length ? nodes[nodes.length - 1] : null;
+  }
+  function paintLoader() {
+    var loader = el('app-loader');
+    if (!loader || busySince === null) return;
+    var overlay = el('operation-status-overlay');
+    var elapsed = Date.now() - busySince;
+    loader.hidden = elapsed < 500 || (overlay && !overlay.hidden);
+    var message = progressText('.progress-message');
+    var detail = progressText('.progress-detail');
+    var bar = progressText('.progress-bar');
+    el('app-loader-title').textContent =
+      (message && message.textContent.trim()) || 'Working...';
+    var seconds = Math.floor(elapsed / 1000);
+    var parts = [];
+    if (detail && detail.textContent.trim()) parts.push(detail.textContent.trim());
+    if (seconds >= 1) parts.push(seconds + 's');
+    if (seconds >= 10) parts.push('still running, please wait');
+    el('app-loader-detail').textContent = parts.join(' - ');
+    el('app-loader-track').hidden = !bar;
+    if (bar) el('app-loader-bar').style.width = bar.style.width;
+  }
+  function stopLoader() {
+    busySince = null;
+    clearInterval(ticker);
+    ticker = null;
+    if (el('app-loader')) el('app-loader').hidden = true;
+  }
+  $(document).on('shiny:busy', function () {
+    if (busySince !== null) return;
+    busySince = Date.now();
+    ticker = setInterval(paintLoader, 200);
+  });
+  $(document).on('shiny:idle', stopLoader);
+
+  /* --- Session events --- */
+  $(document).on('shiny:sessioninitialized', function () {
+    var zone = '';
+    try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) {}
+    Shiny.setInputValue('client_timezone', zone);
+  });
+  var leaving = false;
+  window.addEventListener('beforeunload', function () { leaving = true; });
+  $(document).on('shiny:disconnected', function () {
+    stopLoader();
+    setTimeout(function () {
+      if (!leaving && el('app-disconnected')) el('app-disconnected').hidden = false;
+    }, 300);
+  });
+  $(document).on('shiny:connected', function () {
+    if (el('app-disconnected')) el('app-disconnected').hidden = true;
   });
 })();

@@ -78,6 +78,16 @@ extract_export_merges <- function(cfg) {
   Filter(Negate(is.null), rows)
 }
 
+# SAP groups documented in Split Composition: current-period sums with a new
+# name. A sum that keeps the name of one of its splits only drops the others
+# (splits with very little data) and is recorded in Splits Metadata alone.
+extract_composition_merges <- function(cfg) {
+  Filter(function(merge) {
+    !merge$MergedSplitName %in% merge$Components &&
+      !grepl("_Before(\\s+|_)", merge$MergedSplitName, ignore.case = TRUE)
+  }, extract_export_merges(cfg))
+}
+
 resolve_export_split_name <- function(name, candidates, cfg = list()) {
   name <- export_split_text(name)
   candidates <- export_split_text(candidates)

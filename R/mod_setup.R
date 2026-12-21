@@ -55,6 +55,61 @@ mod_setup_server <- function(id, performance_cache = NULL, operation_status = NU
     source_qa_channels <- reactiveVal(NULL)
     upd_processing <- reactiveVal(FALSE)
     build_period_preset <- reactiveVal("last52")
+    # The label used by the whole app. Typed text becomes the label at once
+    # until the project has SAP or results; then it waits for confirmation.
+    label_in_use <- reactiveVal("Last52w")
+    label_locked <- reactiveVal(FALSE)
+    label_by_preset <- new.env(parent = emptyenv())
+    # A label or period set by an import applies at once. Its inputs may not
+    # exist yet (Setup is hidden), so the request rules until they match it.
+    requested_label <- reactiveVal(NULL)
+    requested_period <- reactiveVal(NULL)
+    custom_dates <- reactiveVal(NULL)
+    current_preset <- reactive(requested_period()$preset %||% input$period_preset %||% "last52")
+    observe({
+      wanted <- requested_period()
+      req(wanted, identical(input$period_preset, wanted$preset))
+      if (identical(wanted$preset, "custom")) {
+        req(isTRUE(as.Date(input$start_report_date) == wanted$start),
+            isTRUE(as.Date(input$end_report_date) == wanted$end))
+      }
+      requested_period(NULL)
+    })
+    set_report_period <- function(preset, start = NULL, end = NULL) {
+      wanted <- list(preset = preset)
+      if (identical(preset, "custom")) {
+        wanted <- list(preset = preset, start = as.Date(start), end = as.Date(end))
+        custom_dates(wanted[c("start", "end")])
+        updateDateInput(session, "start_report_date", value = wanted$start)
+        updateDateInput(session, "end_report_date", value = wanted$end)
+      }
+      requested_period(wanted)
+      updateRadioButtons(session, "period_preset", selected = preset)
+      invisible(wanted)
+    }
+    observeEvent(input$update_label, {
+      requested_label(NULL)
+      typed <- trimws(input$update_label)
+      label_by_preset[[isolate(current_preset())]] <- typed
+      if (!isTRUE(label_locked())) label_in_use(typed)
+    })
+    set_update_label <- function(label, preset = NULL) {
+      label <- trimws(as.character(label))
+      preset <- preset %||% isolate(current_preset())
+      label_by_preset[[preset]] <- label
+      label_in_use(label)
+      requested_label(label)
+      updateTextInput(session, "update_label", value = label)
+      invisible(label)
+    }
+    update_label_state <- reactive({
+      mode <- input$app_mode %||% "build"
+      active <- identical(mode, "build") && !identical(current_preset(), "all")
+      typed <- trimws(requested_label() %||% input$update_label %||% label_in_use())
+      list(current = label_in_use(), typed = typed, active = active,
+           locked = label_locked(),
+           pending = active && isTRUE(label_locked()) && !identical(typed, label_in_use()))
+    })
     controller_context <- list(
       scope = environment(), input = input, output = output, session = session,
       ns = ns, rv = rv, performance_cache = performance_cache,
@@ -82,13 +137,18 @@ mod_setup_server <- function(id, performance_cache = NULL, operation_status = NU
     register_setup_source_qa(controller_context)
     
     output$custom_dates_ui <- renderUI({
-      req(input$period_preset == "custom",
+      req(identical(current_preset(), "custom"),
           (input$app_mode %||% "build") != "update")
       default_start <- if (!is.null(rv$dates_df)) {
         s <- sort(rv$dates_df$Period)
         if (length(s) >= 52) s[length(s) - 51] else s[1]
       } else Sys.Date() - 365
       default_end <- if (!is.null(rv$dates_df)) max(rv$dates_df$Period) else Sys.Date()
+      imported <- isolate(custom_dates())
+      if (!is.null(imported)) {
+        default_start <- imported$start
+        default_end <- imported$end
+      }
       div(class = "mt-2",
           layout_columns(col_widths = c(6, 6),
                          dateInput(ns("start_report_date"), "Start Date",
@@ -98,27 +158,20 @@ mod_setup_server <- function(id, performance_cache = NULL, operation_status = NU
     })
     
     period_dates <- reactive({
-      preset <- input$period_preset %||% "last52"
+      preset <- current_preset()
       if (preset == "custom") {
+        wanted <- requested_period()
+        if (!is.null(wanted)) return(wanted[c("start", "end")])
         req(input$start_report_date, input$end_report_date)
         return(list(start = as.Date(input$start_report_date),
                     end   = as.Date(input$end_report_date)))
       }
       req(rv$dates_df)
-      s <- sort(rv$dates_df$Period); n <- length(s); mx <- s[n]
-      switch(preset,
-             last52 = list(start = if (n >= 52) s[n-51] else s[1], end = mx),
-             last13 = list(start = if (n >= 13) s[n-12] else s[1], end = mx),
-             all    = list(start = s[1], end = mx))
+      report_period_dates(preset, rv$dates_df$Period)
     })
 
     period_preset_label <- function(preset) {
-      switch(preset %||% "last52",
-             last52 = "Last 52w",
-             last13 = "Last 13w",
-             all = "All Period",
-             custom = "Custom",
-             preset %||% "Last 52w")
+      report_period_text(preset)
     }
 
     output$reporting_period_preview <- renderUI({
@@ -140,7 +193,7 @@ mod_setup_server <- function(id, performance_cache = NULL, operation_status = NU
           div(class = "global-muted-box-inner",
               tags$span(class = "global-muted-title", "Reporting period"),
               tags$span(class = "code-tag-blue",
-                        period_preset_label(input$period_preset %||% "last52")),
+                        period_preset_label(current_preset())),
               tags$span(class = "code-tag",
                         paste0(format(dates$start), " -> ", format(dates$end))),
               tags$span(class = "global-muted-text",
@@ -281,11 +334,11 @@ mod_setup_server <- function(id, performance_cache = NULL, operation_status = NU
           app_mode              = mode)
       }),
       config = reactive({
-        preset <- input$period_preset %||% "last52"
+        preset <- current_preset()
         mode   <- input$app_mode %||% "build"
         dates  <- tryCatch(period_dates(), error = \(e) NULL)
         list(update_label      = if (mode == "update") input$update_label_update %||% ""
-             else if (preset == "all") "" else (input$update_label %||% "Last52w"),
+             else if (preset == "all") "" else label_in_use(),
              start_report_date = if (!is.null(dates)) dates$start else NULL,
              end_report_date   = if (!is.null(dates)) dates$end   else NULL,
              cross_cols        = rv$cross_cols,
@@ -303,8 +356,13 @@ mod_setup_server <- function(id, performance_cache = NULL, operation_status = NU
              cross_file_warnings = rv$cross_file_warnings,
              app_mode          = mode)
       }),
+      set_update_label = set_update_label,
+      set_report_period = set_report_period,
+      set_label_lock = function(locked) label_locked(isTRUE(locked)),
+      update_label_state = update_label_state,
       media_index       = reactive(rv$media_index),
       source_qa = reactive(source_qa_result()),
+      source_qa_current = reactive(identical(source_qa_signature(), source_qa_key())),
       set_qa_channels = function(channels, data_signature) {
         source_qa_channels(list(channels = channels, data_signature = data_signature))
         invisible(NULL)

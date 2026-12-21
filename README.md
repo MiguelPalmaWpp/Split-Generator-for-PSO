@@ -261,7 +261,7 @@ Config import is intentionally an overwrite operation for channels present in th
 
 Supported config formats:
 
-- Splits Metadata v3: one `Channel` row per channel, plus `Break`, `Rename`, and one `SAP` row per aggregation component. `RecordType` identifies each row; fields such as `BreakDimension`, `BreakPart1`, `RenameAlias`, `VariableSplit`, and `MergeName` have dedicated columns.
+- Splits Metadata v3: one `Channel` row per channel, plus `Break`, `Rename`, and one `SAP` row per aggregation component. `RecordType` identifies each row; fields such as `BreakDimension`, `BreakPart1`, `RenameAlias`, `VariableSplit`, and `SAP` have dedicated columns.
 - Previous format using `Type`, `Name`, and `Splits`.
 - Legacy format using `BreakInfo`.
 

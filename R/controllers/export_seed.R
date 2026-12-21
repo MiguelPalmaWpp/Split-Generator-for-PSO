@@ -64,7 +64,7 @@ register_export_seed <- function(ctx) {
         spend_kw   <- cfg$spend_keyword    %||% "Spend"
         metric_total_col <- if (identical(model_metric, "spend")) "total_spend" else "total_activity"
 
-        split_order_str <- paste(cfg$split_columns %||% "VariableName", collapse = "|")
+        split_order_str <- paste(ensure_variable_name(cfg$split_columns), collapse = "|")
 
         channel_from_roi <- {
           rois <- roi_file

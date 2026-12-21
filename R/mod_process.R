@@ -313,23 +313,6 @@ mod_process_server <- function(id, data, config, channels,
                                 digits = 0, big.mark = ","))
     }
 
-    strip_common_prefix <- function(names_vec) {
-      if (length(names_vec) <= 1) return(names_vec)
-      parts      <- strsplit(names_vec, "_")
-      min_len    <- min(sapply(parts, length))
-      if (min_len == 0) return(names_vec)
-      common_len <- 0L
-      for (i in seq_len(min_len)) {
-        if (length(unique(sapply(parts, `[[`, i))) == 1L)
-          common_len <- i else break
-      }
-      if (common_len == 0L) return(names_vec)
-      sapply(parts, function(p) {
-        rest <- p[(common_len + 1):length(p)]
-        if (!length(rest)) paste(p, collapse = "_")
-        else paste(rest, collapse = "_")
-      })
-    }
     # Channel selector
     observe({
       updateSelectInput(session, "channel_select", choices = names(channels()))
@@ -404,7 +387,7 @@ mod_process_server <- function(id, data, config, channels,
               if (n_saved > 0)
                 tags$span(paste0(n_saved, " saved"), class = "badge-saved",
                           title = paste0(n_saved,
-                                         " merge(s) â€” auto-applied on process"))))
+                                         " merge(s) - auto-applied on process"))))
       }))
     })
 
@@ -441,7 +424,7 @@ mod_process_server <- function(id, data, config, channels,
       )),
       qa_status = reactive({
         ch_names <- names(channels())
-        res <- reactiveValuesToList(results_store)
+        res <- Filter(Negate(is.null), reactiveValuesToList(results_store))
         errs <- reactiveValuesToList(process_errors)
         failed <- names(errs)[!vapply(errs, is.null, logical(1))]
         processed <- ch_names[ch_names %in% names(res)]
@@ -465,6 +448,7 @@ mod_process_server <- function(id, data, config, channels,
           total           = length(ch_names),
           processed       = length(processed),
           pending         = length(setdiff(ch_names, processed)),
+          pending_names   = setdiff(ch_names, processed),
           failed          = length(intersect(ch_names, failed)),
           failed_names    = intersect(ch_names, failed),
           stale           = length(intersect(ch_names, stale)),
@@ -475,6 +459,46 @@ mod_process_server <- function(id, data, config, channels,
           last_batch      = batch_summary_state()
         )
       }),
+      # An Update Label change renames results in place. Channels that were
+      # current before it are captured first and marked current afterwards.
+      capture_current = function() {
+        current <- setdiff(names(results_store), stale_names())
+        Filter(Negate(is.null), setNames(lapply(current, function(nm) {
+          if (is.null(results_store[[nm]]) || !nm %in% names(channels())) return(NULL)
+          list(check = current_total_check(nm))
+        }), current))
+      },
+      relabel_results = function(old, new) {
+        for (nm in names(results_store)) {
+          if (is.null(results_store[[nm]])) next
+          keywords <- cfg_metric_keywords(channels()[[nm]])
+          rename <- function(res) relabel_result(res, old, new, keywords)
+          for (store in list(original_store, clean_store)) {
+            if (!is.null(store[[nm]])) store[[nm]] <- rename(store[[nm]])
+          }
+          history_store[[nm]] <- lapply(get_hist(nm), rename)
+          merge_log_store[[nm]] <- relabel_sap_entries(get_log(nm), old, new, keywords)
+          results_store[[nm]] <- rename(results_store[[nm]])
+          bump_result_version(nm)
+        }
+        results_trigger(isolate(results_trigger()) + 1L)
+        invisible(TRUE)
+      },
+      mark_captured_current = function(captured) {
+        for (nm in names(captured)) {
+          cfg <- channels()[[nm]]
+          result_signatures[[nm]] <- process_result_signature(cfg)
+          async_total_checks[[nm]] <- list(
+            signature = pso_cache_key(
+              "async-total-check", current_async_data_signature(),
+              channel_signature(canonical_process_cfg(cfg)), result_versions[[nm]]
+            ),
+            value = captured[[nm]]$check
+          )
+        }
+        results_trigger(isolate(results_trigger()) + 1L)
+        invisible(TRUE)
+      },
       restore_results = function(snapshot) {
         stopifnot(is.list(snapshot), is.list(snapshot$results),
                   is.list(snapshot$clean_results))

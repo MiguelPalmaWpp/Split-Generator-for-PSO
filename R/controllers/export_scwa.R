@@ -25,7 +25,7 @@ register_export_scwa <- function(ctx) {
       checked_scwa_keys <- names(flags)[flags]
       df %>%
         dplyr::mutate(
-          SCWA = scwa_key(.data$Channel, .data$MainModelVariableName, .data$MergedSplitName) %in%
+          SCWA = scwa_key(.data$Channel, .data$MainModelVariableName, .data$SAP) %in%
             checked_scwa_keys
         )
     }
@@ -35,7 +35,7 @@ register_export_scwa <- function(ctx) {
       candidates <- names(Filter(function(item) {
         if (!is.list(item)) return(FALSE)
         cfg <- item$cfg %||% list()
-        length(extract_export_merges(cfg)) > 0 &&
+        length(extract_composition_merges(cfg)) > 0 &&
           nrow(item$final %||% tibble::tibble()) > 0
       }, snap$export_data %||% list()))
 
@@ -101,7 +101,7 @@ register_export_scwa <- function(ctx) {
         n_marked <- 0L
       } else {
         summary <- df %>%
-          dplyr::group_by(.data$Channel, .data$MainModelVariableName, .data$MergedSplitName) %>%
+          dplyr::group_by(.data$Channel, .data$MainModelVariableName, .data$SAP) %>%
           dplyr::summarise(
             NumberOfSplits = dplyr::n_distinct(.data$ComponentSplit),
             TotalActivity = {
@@ -115,18 +115,18 @@ register_export_scwa <- function(ctx) {
             SCWA = any(.data$SCWA, na.rm = TRUE),
             .groups = "drop"
           ) %>%
-          dplyr::arrange(.data$Channel, .data$MainModelVariableName, .data$MergedSplitName)
+          dplyr::arrange(.data$Channel, .data$MainModelVariableName, .data$SAP)
 
         n_merges <- nrow(summary)
         n_marked <- sum(summary$SCWA, na.rm = TRUE)
 
         rows_ui <- tagList(lapply(seq_len(nrow(summary)), function(i) {
           row <- summary[i, , drop = FALSE]
-          key <- scwa_key(row$Channel, row$MainModelVariableName, row$MergedSplitName)
+          key <- scwa_key(row$Channel, row$MainModelVariableName, row$SAP)
           comps <- df[
             df$Channel == row$Channel &
               df$MainModelVariableName == row$MainModelVariableName &
-              df$MergedSplitName == row$MergedSplitName,
+              df$SAP == row$SAP,
             , drop = FALSE
           ]
           comps <- comps %>%
@@ -135,8 +135,8 @@ register_export_scwa <- function(ctx) {
           tags$details(class = "scwa-row",
             tags$summary(class = "scwa-summary",
               div(class = "scwa-main",
-                  tags$span(row$MergedSplitName, class = "scwa-merge-name",
-                            title = row$MergedSplitName),
+                  tags$span(row$SAP, class = "scwa-merge-name",
+                            title = row$SAP),
                   tags$span(paste(row$Channel, row$MainModelVariableName, sep = " | "),
                             class = "scwa-merge-meta",
                             title = paste(row$Channel, row$MainModelVariableName, sep = " | ")),
@@ -196,7 +196,7 @@ register_export_scwa <- function(ctx) {
                               choices = channel_choices, selected = current_channel,
                               width = "100%"))),
           div(class = "scwa-table-head",
-              tags$span("Merged split"),
+              tags$span("SAP"),
               tags$span("Merge summary"),
               tags$span("Review")),
           div(class = "scwa-list", rows_ui))

@@ -76,6 +76,42 @@ shiny::testServer(mod_channels_server, args = list(
   stopifnot(identical(returned$channels()[[channel_name]]$geo_label,
                       "Restored Geography Label"))
 
+  # Legacy metadata: MergeName header plus a VariableName rename.
+  legacy_cfg <- returned$channels()[[channel_name]]
+  legacy_cfg$split_columns <- c("Vendor", "Campaign")
+  legacy_cfg$dimension_aliases <- list(list(source = "VariableName", alias = "Vendor"))
+  legacy_cfg$saved_merges <- list(list(
+    active = TRUE, metric = "activity", new_name = "Old SAP",
+    merged = list("Social Impressions_Brand_Q1")
+  ))
+  legacy_file <- export_splits_metadata_csv(setNames(list(legacy_cfg), channel_name))
+  names(legacy_file)[names(legacy_file) == "SAP"] <- "MergeName"
+  utils::write.csv(legacy_file, path, row.names = FALSE, na = "")
+  returned$apply_splits_metadata_import(returned$read_splits_metadata_file(path))
+  session$flushReact()
+  imported_cfg <- returned$channels()[[channel_name]]
+  stopifnot(identical(imported_cfg$split_columns, c("VariableName", "Campaign")),
+            length(imported_cfg$dimension_aliases) == 0L,
+            identical(imported_cfg$saved_merges[[1]]$new_name, "Old SAP"))
+  returned$restore_channels(setNames(list(legacy_cfg), channel_name))
+  session$flushReact()
+  stopifnot(identical(returned$channels()[[channel_name]]$split_columns,
+                      c("VariableName", "Campaign")))
+
+  # VariableName is fixed: not draggable, always previewed and saved first.
+  rv$selected <- channel_name
+  session$setInputs(splits_selected = "Campaign")
+  session$flushReact()
+  editor <- htmltools::renderTags(output$split_dimensions_ui)$html
+  stopifnot(!grepl(">VariableName<", gsub("\\s+", "", editor), fixed = TRUE),
+            grepl("VariableName + Campaign",
+                  htmltools::renderTags(output$split_preview)$html, fixed = TRUE),
+            grepl("Social Impressions_Brand",
+                  htmltools::renderTags(output$split_preview)$html, fixed = TRUE))
+  session$setInputs(btn_save = 1)
+  stopifnot(identical(returned$channels()[[channel_name]]$split_columns,
+                      c("VariableName", "Campaign")))
+
   session$setInputs(ch_mgr_remove = channel_name)
   session$flushReact()
   stopifnot(length(returned$channels()) == 0L)

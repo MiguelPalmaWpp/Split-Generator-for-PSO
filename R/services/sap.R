@@ -33,7 +33,36 @@ sap_metric_display_columns <- function(df, metric) {
   df
 }
 
-# Preserve effective Split Order while excluding the technical VariableName.
+# Source VariableName of each split, aligned with `splits`. It comes from the
+# manifest, so it does not depend on the Split Order or on how many variables
+# the channel has. Aggregates of several variables return "Multiple".
+split_variable_names <- function(manifest, splits, role = "modeled") {
+  unknown <- canonical_break_missing_part_value()
+  splits <- as.character(splits)
+  if (is.null(manifest) || !nrow(manifest) ||
+      !all(c("Role", "VariableSplit") %in% names(manifest))) {
+    return(rep(unknown, length(splits)))
+  }
+  values <- if ("VariableName" %in% names(manifest)) {
+    as.character(manifest$VariableName)
+  } else if (all(c("SourceVariableName", "PairKey") %in% names(manifest))) {
+    # Sessions saved before this column existed kept only the first source of
+    # an aggregate, so its VariableName cannot be trusted.
+    ifelse(startsWith(as.character(manifest$PairKey), "merge||"),
+           NA_character_, as.character(manifest$SourceVariableName))
+  } else {
+    rep(NA_character_, nrow(manifest))
+  }
+  values <- clean_split_part(values)
+  values[is.na(values)] <- unknown
+
+  vapply(splits, function(split) {
+    hits <- unique(values[manifest$Role %in% role & manifest$VariableSplit %in% split])
+    if (!length(hits)) unknown else if (length(hits) == 1L) hits else "Multiple"
+  }, character(1), USE.NAMES = FALSE)
+}
+
+# Preserve effective Split Order; VariableName is always added separately.
 sap_granularity_columns <- function(cfg, manifest) {
   configured <- unique(setdiff(
     as.character(cfg$split_columns %||% character(0)),
@@ -48,7 +77,8 @@ build_splits_aggregation_plan <- function(df, res, cfg, period_scope, metric) {
   manifest <- res$split_manifest %||% tibble::tibble()
   granularity_cols <- sap_granularity_columns(cfg, manifest)
   stat_cols <- if (!is.null(df)) setdiff(names(df), "VariableSplit") else character(0)
-  output_cols <- c("VariableSplit", granularity_cols, "MergeName", stat_cols)
+  output_cols <- c("VariableSplit", "VariableName", granularity_cols,
+                   "SAP", stat_cols)
 
   if (is.null(df) || !nrow(df) || !"VariableSplit" %in% names(df)) {
     empty <- stats::setNames(rep(list(character(0)), length(output_cols)), output_cols)
@@ -87,11 +117,13 @@ build_splits_aggregation_plan <- function(df, res, cfg, period_scope, metric) {
     values[is.na(values)] <- canonical_break_missing_part_value()
     out[[col]] <- values
   }
-  out$MergeName <- NA_character_
+  out$VariableName <- split_variable_names(manifest, out$VariableSplit)
+  out$SAP <- NA_character_
   out <- out %>% dplyr::select(
     "VariableSplit",
+    "VariableName",
     dplyr::all_of(granularity_cols),
-    "MergeName",
+    "SAP",
     dplyr::all_of(stat_cols)
   )
   sap_metric_display_columns(out, metric)
@@ -104,27 +136,98 @@ clean_sap_column_names <- function(x) {
   sub("^ÃƒÂ¯\\.\\.", "", x)
 }
 
-# Detect SAP merge targets that reuse one of their pre-merge component names.
-sap_merge_name_collisions <- function(plan) {
-  if (is.null(plan) || !is.data.frame(plan) ||
-      !all(c("VariableSplit", "MergeName") %in% names(plan))) {
-    return(character(0))
+# Store one group per SAP name, expressed in original splits. Successive
+# uploads may extend an aggregate; keeping each step would leave repeated names
+# that Splits Metadata cannot tell apart when it is imported again.
+consolidate_saved_merges <- function(merges) {
+  active <- vapply(merges, function(m) isTRUE(m$active), logical(1))
+  if (sum(active) < 2L) return(merges)
+  parts <- list(); spend <- list(); entries <- list()
+  for (merge in merges[active]) {
+    name <- merge$new_name
+    used <- as.character(unlist(merge$merged, use.names = FALSE))
+    expand <- function(store, own) unique(c(
+      unlist(lapply(used, function(x) store[[x]]), use.names = FALSE), own
+    ))
+    all_parts <- unique(unlist(lapply(used, function(x) parts[[x]] %||% x),
+                               use.names = FALSE))
+    all_spend <- expand(spend, as.character(unlist(merge$spend_merged, use.names = FALSE)))
+    parts[used] <- NULL; spend[used] <- NULL; entries[used] <- NULL
+    parts[[name]] <- all_parts
+    spend[[name]] <- all_spend
+    entries[[name]] <- merge
   }
-  split_name <- trimws(as.character(plan$VariableSplit))
-  merge_name <- trimws(as.character(plan$MergeName))
-  keep <- !is.na(split_name) & nzchar(split_name) &
-    !is.na(merge_name) & nzchar(merge_name)
-  if (!any(keep)) return(character(0))
+  c(merges[!active], unname(lapply(names(parts), function(name) {
+    entry <- entries[[name]]
+    entry$merged <- as.list(parts[[name]])
+    entry$spend_merged <- as.list(spend[[name]])
+    entry
+  })))
+}
 
-  active <- data.frame(
-    VariableSplit = split_name[keep],
-    MergeName = merge_name[keep],
-    stringsAsFactors = FALSE
+# Turn SAP rows into groups: only rows sharing the same SAP name are summed.
+# Rows with a blank SAP never reach this function and stay as individual splits.
+# The naming rule is that SAP keeps the dimensions of VariableSplit, i.e. the
+# same number of "_" separators. A sum may keep the name of one of its splits;
+# it then replaces that split (used to drop splits with very little data).
+# `available`: modeled splits of the current result and period; `originals`:
+# the same before any SAP; `occupied`: every split name of the channel.
+prepare_sap_groups <- function(plan, available, originals = available,
+                               occupied = available) {
+  separators <- function(x) nchar(gsub("[^_]", "", x))
+  plan <- data.frame(
+    VariableSplit = as.character(plan$VariableSplit),
+    SAP = as.character(plan$SAP), stringsAsFactors = FALSE
   )
-  targets <- unique(active$MergeName[active$MergeName %in% active$VariableSplit])
-  targets[vapply(targets, function(target) {
-    any(active$MergeName == target & active$VariableSplit == target)
+  out <- list(groups = list(), error = NULL)
+  examples <- function(x) paste(utils::head(x, 3L), collapse = " | ")
+
+  repeated <- unique(plan$VariableSplit[duplicated(plan$VariableSplit)])
+  if (length(repeated)) {
+    out$error <- paste0("VariableSplit must be unique. Repeated: ", examples(repeated))
+    return(out)
+  }
+  groups <- split(plan$VariableSplit, factor(plan$SAP, levels = unique(plan$SAP)))
+  bad <- names(groups)[!vapply(names(groups), function(name) {
+    separators(name) %in% separators(groups[[name]])
   }, logical(1))]
+  if (length(bad)) {
+    out$error <- paste0(
+      "SAP must have the same dimensions (number of \"_\") as its VariableSplit. ",
+      "Review: ", paste(vapply(utils::head(bad, 3L), function(name) {
+        paste0(name, " (", separators(name), "; expected ",
+               paste(unique(separators(groups[[name]])), collapse = " or "), ")")
+      }, character(1)), collapse = " | ")
+    )
+    return(out)
+  }
+
+  # A split copied unchanged into SAP, alone, is not an aggregation.
+  groups <- groups[!vapply(names(groups), function(name) {
+    identical(groups[[name]], name)
+  }, logical(1))]
+  outside <- setdiff(intersect(names(groups), occupied), union(available, originals))
+  if (length(outside)) {
+    out$error <- paste0("the SAP name belongs to a split of another period or metric: ",
+                        examples(outside))
+    return(out)
+  }
+
+  # Reusing a name is valid only when that split is part of the sum. Otherwise
+  # the split stays individual and there would be two with the same name.
+  not_included <- names(groups)[vapply(names(groups), function(name) {
+    name %in% union(available, originals) && !name %in% groups[[name]]
+  }, logical(1))]
+  if (length(not_included)) {
+    out$error <- paste0(
+      "these SAP names belong to a split that is not part of the sum: ",
+      examples(not_included),
+      ". Write the same SAP name in the row of that split to include it, or use a new name"
+    )
+    return(out)
+  }
+  out$groups <- groups
+  out
 }
 
 # Accept supported SAP and legacy merge-plan file encodings/column names.
@@ -155,14 +258,16 @@ read_sap_plan_content <- function(content) {
     plan <- tryCatch(read_attempt(kind), error = function(e) NULL)
     if (is.null(plan)) next
     names(plan) <- clean_sap_column_names(names(plan))
+    plan <- rename_legacy_sap_column(plan)
     fallback <- fallback %||% plan
-    if (all(c("VariableSplit", "MergeName") %in% names(plan)) ||
-        all(c("Split", "MergeName") %in% names(plan))) return(plan)
+    if (all(c("VariableSplit", "SAP") %in% names(plan)) ||
+        all(c("Split", "SAP") %in% names(plan))) return(plan)
   }
   fallback
 }
 
 # Resolve legacy Split references to current VariableSplit names before apply.
+# Split may hold the full name or the one without the channel's common prefix.
 hydrate_sap_variable_split <- function(plan, current_data) {
   if (is.null(plan) || !"Split" %in% names(plan) ||
       is.null(current_data) || !nrow(current_data) ||
@@ -185,7 +290,10 @@ hydrate_sap_variable_split <- function(plan, current_data) {
     rest <- p[(common_len + 1L):length(p)]
     if (!length(rest)) paste(p, collapse = "_") else paste(rest, collapse = "_")
   }, character(1))
-  display_lookup <- tibble::tibble(VariableSplit = split_names, Split = display_names) %>%
+  display_lookup <- tibble::tibble(
+    VariableSplit = c(split_names, split_names),
+    Split = c(split_names, display_names)
+  ) %>%
     dplyr::distinct(.data$Split, .data$VariableSplit)
   ambiguous <- display_lookup %>%
     dplyr::count(.data$Split, name = "matches") %>%
@@ -237,12 +345,12 @@ upgrade_halo_sap_plan <- function(plan, cfg, current_data) {
   requested[which(needs_label)[matched]] <- candidates[matched]
   plan$VariableSplit <- requested
 
-  if ("MergeName" %in% names(plan)) {
-    merge_names <- trimws(as.character(plan$MergeName))
+  if ("SAP" %in% names(plan)) {
+    merge_names <- trimws(as.character(plan$SAP))
     merge_active <- !is.na(merge_names) & nzchar(merge_names) &
       !grepl("(^|\\|)Halo($|\\|)", merge_names)
     merge_names[merge_active] <- paste0(merge_names[merge_active], "|Halo")
-    plan$MergeName <- merge_names
+    plan$SAP <- merge_names
   }
   plan
 }

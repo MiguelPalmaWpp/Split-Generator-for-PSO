@@ -500,8 +500,8 @@ register_process_role_data <- function(ctx) {
                         placeholder = "", width = NULL)),
           tags$span(class = "hint-text",
                     icon("circle-info", class = "icon-xs"),
-                    " Assign the same ", tags$strong("MergeName"),
-                    " to the splits you want to aggregate."))
+                    " Assign the same ", tags$strong("SAP"),
+                    " name to the splits you want to aggregate."))
     })
 
     output$dl_merge_plan <- downloadHandler(

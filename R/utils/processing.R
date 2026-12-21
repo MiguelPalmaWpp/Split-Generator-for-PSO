@@ -27,6 +27,45 @@ clean_split_part <- function(x) {
 
 canonical_break_missing_part_value <- function(...) "Unknown"
 
+# VariableName always leads the technical split name. Keep the configured,
+# displayed, and exported Split Order consistent with that.
+ensure_variable_name <- function(split_columns) {
+  split_columns <- as.character(split_columns %||% character(0))
+  split_columns <- split_columns[!is.na(split_columns) & nzchar(split_columns)]
+  unique(c("VariableName", split_columns))
+}
+
+# The aggregation-name column is "SAP". Files created before the rename used
+# "MergeName"; map it on read so the rest of the app only handles "SAP". If a
+# file has both columns, MergeName only fills the rows where SAP is blank.
+rename_legacy_sap_column <- function(df) {
+  legacy <- which(tolower(gsub("[ _]", "", names(df))) == "mergename")
+  if (!length(legacy)) return(df)
+  legacy <- legacy[[1]]
+  if (!"SAP" %in% names(df)) {
+    names(df)[legacy] <- "SAP"
+    return(df)
+  }
+  blank <- is.na(df$SAP) | !nzchar(trimws(as.character(df$SAP)))
+  df$SAP <- as.character(df$SAP)
+  df$SAP[blank] <- as.character(df[[legacy]])[blank]
+  df[, -legacy, drop = FALSE]
+}
+
+# VariableName cannot be renamed. Older configurations may still carry such a
+# rename, which repeated the variable inside the split name.
+drop_variable_name_alias <- function(cfg) {
+  aliases <- cfg$dimension_aliases %||% list()
+  locked <- vapply(aliases, function(a) {
+    identical(trimws(as.character(a$source %||% "")), "VariableName")
+  }, logical(1))
+  if (!any(locked)) return(cfg)
+  labels <- vapply(aliases[locked], function(a) as.character(a$alias %||% ""), character(1))
+  cfg$dimension_aliases <- aliases[!locked]
+  cfg$split_columns <- ensure_variable_name(setdiff(cfg$split_columns, labels))
+  cfg
+}
+
 # Apply configured dimension breaks once for every role and output. Missing
 # parts are explicit Unknown values so previews and exported split names agree.
 apply_dimension_breaks <- function(d, dimension_breaks, channel_name = NULL) {
@@ -52,7 +91,8 @@ apply_dimension_breaks <- function(d, dimension_breaks, channel_name = NULL) {
       values[is.na(values)] <- missing_part_value
       d[[brk$names[i]]] <- values
     }
-    d[[col]] <- NULL
+    # A broken VariableName is still required to identify the split.
+    if (!identical(col, "VariableName")) d[[col]] <- NULL
   }
   d
 }
@@ -64,6 +104,7 @@ apply_dimension_aliases <- function(d, dimension_aliases) {
     source <- trimws(as.character(als$source %||% ""))
     alias <- trimws(as.character(als$alias %||% ""))
     if (!nzchar(source) || !nzchar(alias) || identical(source, alias)) next
+    if (identical(source, "VariableName")) next
     if (!source %in% names(d)) next
     if (alias %in% names(d) && !identical(alias, source)) next
     d[[alias]] <- d[[source]]
@@ -563,6 +604,8 @@ build_role_split_manifest <- function(d, cfg, update_label,
     SplitKey = as.character(d$.__split_key),
     PeriodScope = scope,
     SplitName = as.character(d$SplitName),
+    # Informational: SAP merges collapse it like any other dimension.
+    VariableName = trimws(as.character(d$VariableName)),
     check.names = FALSE,
     stringsAsFactors = FALSE
   )
@@ -999,6 +1042,18 @@ apply_single_merge <- function(res, merge_entry, cfg, notify = TRUE) {
     return(res)
   }
 
+  # An aggregate must not overwrite a split that is not part of the sum.
+  if (new_name %in% setdiff(rag_split_names, rag_cols)) {
+    status <- merge_status(applied = FALSE, matched = rag_cols)
+    status$reason <- "Another split, not included in the sum, already uses this name."
+    if (isTRUE(notify)) {
+      showNotification(paste0("SAP '", new_name, "' not applied. ", status$reason),
+                       type = "error", duration = 12)
+    }
+    attr(res, "merge_status") <- status
+    return(res)
+  }
+
   modeled_role <- normalize_model_metric(
     res$modeled_role %||% cfg$modeled_role %||% merge_metric
   )
@@ -1040,6 +1095,14 @@ apply_single_merge <- function(res, merge_entry, cfg, notify = TRUE) {
   if (identical(new_paired_name, new_name)) {
     pair_kw <- if (identical(modeled_role, "spend")) act_kw else spend_kw
     new_paired_name <- paste0(new_name, "_", pair_kw)
+  }
+  # Keeping a component's name also keeps the name of its paired split.
+  if (new_name %in% rag_cols && "PairedVariableSplit" %in% names(manifest)) {
+    kept_pair <- manifest$PairedVariableSplit[
+      manifest$Role == "modeled" & manifest$VariableSplit == new_name
+    ]
+    kept_pair <- intersect(kept_pair, paired_rag_cols)
+    if (length(kept_pair)) new_paired_name <- kept_pair[[1]]
   }
 
   activity_splits <- if (identical(modeled_role, "activity")) rag_cols else paired_rag_cols

@@ -137,7 +137,7 @@ register_channels_aliases <- function(ctx) {
       choices <- effective_split_choices(cfg$dimension_breaks %||% list(), cross_cols, list())
       other_aliases <- if (is_edit) aliases[-edit_index] else aliases
       used_sources <- vapply(other_aliases, \(a) a$source %||% "", character(1))
-      choices <- setdiff(choices, used_sources)
+      choices <- setdiff(choices, c(used_sources, "VariableName"))
       if (is_edit && nzchar(current$source %||% "") &&
           !current$source %in% choices) {
         choices <- c(current$source, choices)
@@ -377,6 +377,10 @@ register_channels_aliases <- function(ctx) {
       alias <- trimws(input$alias_name %||% "")
       cross_cols <- get_cross_cols()
       source_choices <- effective_split_choices(cfg$dimension_breaks %||% list(), cross_cols, list())
+      if (identical(source, "VariableName")) {
+        showNotification("VariableName cannot be renamed.", type = "warning")
+        return()
+      }
       if (!nzchar(source) || !source %in% source_choices) {
         showNotification("Select a valid source dimension.", type = "warning")
         return()

@@ -158,11 +158,11 @@ shiny::testServer(
     session$setInputs(btn_changed = 3, period_filter = "focus")
     stopifnot(length(stale_names()) == 0L)
     plan <- data.frame(
-      VariableSplit = current_model_data()$VariableSplit, MergeName = "Brand"
+      VariableSplit = current_model_data()$VariableSplit, SAP = "Social Impressions_All_Q1"
     )
     apply_splits_aggregation_plan(plan)
     session$flushReact()
-    stopifnot(length(stale_names()) == 0L, "Brand" %in% names(results_store[["Social"]]$rag))
+    stopifnot(length(stale_names()) == 0L, "Social Impressions_All_Q1" %in% names(results_store[["Social"]]$rag))
   }
 )
 

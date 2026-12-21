@@ -10,6 +10,8 @@ ui <- page_fluid(
     tags$link(rel = "stylesheet", type = "text/css", href = "styles.css")
   ),
   includeScript("www/custom.js"),
+ # --- Messages, message history, and busy indicator ---
+  app_messages_ui(),
 
   div(
     id = "operation-status-overlay",
@@ -88,6 +90,7 @@ ui <- page_fluid(
         ),
         div(
           class = "splits-metadata-global-actions",
+          app_messages_button(),
           downloadButton("dl_splits_metadata",
                          label = tagList(icon("download"), "Download"),
                          class = "btn-outline-secondary btn-sm splits-metadata-btn"),
@@ -105,16 +108,20 @@ ui <- page_fluid(
         id = "main_tabs",
         nav_panel(
           title = tagList(tags$span("1", class = "tab-step"), icon("upload"),   " Setup"),
-          value = "setup",    mod_setup_ui("setup")),
+          value = "setup",    mod_setup_ui("setup"),
+          tab_next_bar("setup")),
         nav_panel(
           title = tagList(tags$span("2", class = "tab-step"), icon("sliders"),  " Channels"),
-          value = "channels", mod_channels_ui("channels")),
+          value = "channels", mod_channels_ui("channels"),
+          tab_next_bar("channels")),
         nav_panel(
           title = tagList(tags$span("3", class = "tab-step"), icon("play"),     " Process"),
-          value = "process",  mod_process_ui("process")),
+          value = "process",  mod_process_ui("process"),
+          tab_next_bar("process")),
         nav_panel(
           title = tagList(tags$span("4", class = "tab-step"), icon("download"), " Export"),
-          value = "export",   mod_export_ui("export"))
+          value = "export",   mod_export_ui("export"),
+          tab_next_bar("export"))
       )
   )
 )

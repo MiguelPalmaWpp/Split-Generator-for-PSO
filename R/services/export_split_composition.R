@@ -169,6 +169,12 @@ build_split_composition_data <- function(export_data, channels_list = list(),
       cfg$media_channel %||% cfg$channel_name %||% channel_name
     model_variable <- cfg$model_variable %||% channel_name
     canonical <- item$canonical_totals
+    # Sums that keep a component's name are not compositions; see
+    # extract_composition_merges().
+    drop_kept_names <- function(lineage) {
+      kept <- lineage$MergedSplitName[lineage$MergedSplitName == lineage$ComponentSplit]
+      lineage[!lineage$MergedSplitName %in% kept, , drop = FALSE]
+    }
 
     has_canonical <- !is.null(canonical) &&
       nrow(canonical$component_focus_totals %||% tibble::tibble()) > 0 &&
@@ -177,7 +183,7 @@ build_split_composition_data <- function(export_data, channels_list = list(),
       lineage <- canonical$merge_map %||% lineage
       lineage <- lineage %>% dplyr::filter(
         is_focus(.data$MergedSplitName), is_focus(.data$ComponentSplit)
-      )
+      ) %>% drop_kept_names()
       if (!nrow(lineage)) return(NULL)
       component_metrics <- canonical$component_focus_totals %>% dplyr::rename(
         total_activity = Component_Activity,
@@ -190,7 +196,7 @@ build_split_composition_data <- function(export_data, channels_list = list(),
     } else {
       lineage <- lineage %>% dplyr::filter(
         is_focus(.data$MergedSplitName), is_focus(.data$ComponentSplit)
-      )
+      ) %>% drop_kept_names()
       if (!nrow(lineage)) return(NULL)
       rae_totals <- item$rae_totals %||% list()
       metric_pre_activity <- ensure_metric_column(
@@ -257,7 +263,7 @@ build_split_composition_data <- function(export_data, channels_list = list(),
       dplyr::desc(.data$Component_Activity)
     ) %>%
     dplyr::select(
-        "Channel", "MainModelVariableName", "MergedSplitName", "ComponentSplit",
+        "Channel", "MainModelVariableName", SAP = "MergedSplitName", "ComponentSplit",
         "Component_Activity", "Component_Pct", "Component_Spend",
         "Merged_Activity", "Merged_Spend"
       ) %>%

@@ -43,7 +43,8 @@ stopifnot(
   nrow(out) == 2L,
   all(out$Channel == "Paid Social"),
   identical(out$MainModelVariableName, c("Model_Total", "Model_Total")),
-  identical(out$MergedSplitName, c("Merge_AB", "Merge_AB")),
+  !"MergedSplitName" %in% names(out),
+  identical(out$SAP, c("Merge_AB", "Merge_AB")),
   identical(unname(out$ComponentSplit), c("Split_B", "Split_A")),
   identical(unname(out$Component_Activity), c(30, 20)),
   identical(unname(out$Component_Pct), c(60, 40)),
@@ -51,5 +52,18 @@ stopifnot(
   identical(unname(out$`Total Activity`), c(50, 50)),
   identical(unname(out$`Total Spend`), c(5, 5))
 )
+
+# A sum that keeps a component's name ("dropped" splits) is not listed.
+kept_data <- export_data
+kept_data$Social$canonical_totals$merge_map <- tibble::tibble(
+  MergedSplitName = c("Merge_AB", "Split_C", "Split_C"),
+  ComponentSplit = c("Split_A", "Split_C", "Split_D")
+)
+kept_out <- build_split_composition_data(kept_data, list(), list(Social = "Paid Social"))
+only_kept <- kept_data
+only_kept$Social$canonical_totals$merge_map <-
+  kept_data$Social$canonical_totals$merge_map[2:3, ]
+stopifnot(identical(unique(kept_out$SAP), "Merge_AB"),
+          is.null(build_split_composition_data(only_kept)))
 
 cat("EXPORT_SPLIT_COMPOSITION_SERVICE_OK\n")

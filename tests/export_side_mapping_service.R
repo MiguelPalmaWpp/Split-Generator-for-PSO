@@ -60,7 +60,7 @@ merged_mapping <- build_side_mapping_export_data(
     pre_act = tibble::tibble(VariableSplit = c("Split_A", "Split_B"))
   ))
 )
-stopifnot(identical(merged_mapping$VariableSplit, "Split_A_Social"))
+stopifnot(identical(merged_mapping$VariableSplit, "Split_A"))
 
 fallback <- build_side_mapping_export_data(
   list(Social = list(split_manifest = res$Social$split_manifest)),

@@ -18,17 +18,18 @@ register_channels_editor <- function(ctx) {
         div(class = "section-title-row mb-10",
             icon("arrows-up-down", class = "icon-blue-sm"),
             tags$strong("Split Dimensions"),
-            tags$small("Drag to set order \u2014 left = excluded", class = "section-subtitle")),
+            tags$small("Drag to set order \u2014 left = excluded. VariableName is always first.",
+                       class = "section-subtitle")),
         
         layout_columns(
           col_widths = c(6, 6),
           bucket_list(
             header = NULL, group_name = ns("split_bucket"), orientation = "horizontal",
             add_rank_list(text = "Available",
-                          labels = setdiff(avail_choices, cfg$split_columns),
+                          labels = setdiff(avail_choices, ensure_variable_name(cfg$split_columns)),
                           input_id = ns("splits_available")),
             add_rank_list(text = "Split Order",
-                          labels = cfg$split_columns,
+                          labels = setdiff(cfg$split_columns, "VariableName"),
                           input_id = ns("splits_selected"))),
           uiOutput(ns("split_preview"))),
         
@@ -54,7 +55,7 @@ register_channels_editor <- function(ctx) {
       source_splits <- isolate(input$splits_selected) %||%
         rv$channels[[source_nm]]$split_columns %||% c("VariableName")
       source_splits <- source_splits[!is.na(source_splits) & nzchar(source_splits)]
-      if (!length(source_splits)) source_splits <- c("VariableName")
+      source_splits <- ensure_variable_name(source_splits)
       source_breaks <- rv$channels[[source_nm]]$dimension_breaks %||% list()
       source_aliases <- rv$channels[[source_nm]]$dimension_aliases %||% list()
 
@@ -111,7 +112,7 @@ register_channels_editor <- function(ctx) {
         source_cfg$split_columns %||% c("VariableName")
       }
       source_splits <- source_splits[!is.na(source_splits) & nzchar(source_splits)]
-      if (!length(source_splits)) source_splits <- c("VariableName")
+      source_splits <- ensure_variable_name(source_splits)
       source_breaks <- clone_dimension_breaks(source_cfg$dimension_breaks %||% list())
       source_aliases <- clone_dimension_aliases(source_cfg$dimension_aliases %||% list())
 
@@ -136,7 +137,7 @@ register_channels_editor <- function(ctx) {
 
     observeEvent(input$btn_save, {
       req(rv$selected)
-      splits <- isolate(input$splits_selected) %||% c("VariableName")
+      splits <- ensure_variable_name(isolate(input$splits_selected))
       rv$channels[[rv$selected]]$split_columns <-
         splits
       dirty_channels[[rv$selected]] <- FALSE
@@ -146,13 +147,13 @@ register_channels_editor <- function(ctx) {
     
     observeEvent(input$splits_selected, {
       req(!is.null(rv$selected), rv$selected %in% names(rv$channels))
-      stored   <- rv$channels[[rv$selected]]$split_columns %||% c("VariableName")
-      incoming <- input$splits_selected %||% c("VariableName")
+      stored   <- ensure_variable_name(rv$channels[[rv$selected]]$split_columns)
+      incoming <- ensure_variable_name(input$splits_selected)
       if (!identical(stored, incoming)) dirty_channels[[rv$selected]] <- TRUE
     }, ignoreInit = TRUE)
     
     output$split_preview <- renderUI({
-      splits <- input$splits_selected %||% c("VariableName")
+      splits <- ensure_variable_name(input$splits_selected)
       if (!length(splits))
         return(div(class = "preview-empty", icon("eye-slash", class = "icon-preview-empty"),
                    tags$p("Add columns to Split Order to see preview.",

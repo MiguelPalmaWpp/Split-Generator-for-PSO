@@ -64,6 +64,17 @@ stopifnot(
   identical(imported_from_tab$Name, imported$Name),
   identical(imported_from_tab$Splits, imported$Splits)
 )
+# MergeName files remain importable, and SplitOrder always has VariableName.
+stopifnot("SAP" %in% names(metadata), !"MergeName" %in% names(metadata))
+old_metadata <- metadata
+names(old_metadata)[names(old_metadata) == "SAP"] <- "MergeName"
+stopifnot(identical(normalize_splits_metadata_rows(old_metadata)$Name,
+                    normalize_splits_metadata_rows(metadata)$Name))
+cfg$split_columns <- "Action"
+stopifnot(identical(
+  export_splits_metadata_csv(list(Social = cfg))$SplitOrder[[1]],
+  "VariableName|Action"
+))
 legacy <- data.frame(Channel = "Social", Type = "Config",
                      Name = "", Splits = "", SplitOrder = "VariableName")
 stopifnot(identical(normalize_splits_metadata_rows(legacy), legacy))

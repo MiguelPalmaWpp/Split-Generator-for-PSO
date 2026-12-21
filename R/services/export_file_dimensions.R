@@ -26,7 +26,7 @@ build_export_file_dimensions <- function(export_data, details, analytical,
   }, integer(1)))
   composition_rows <- sum(vapply(export_data, function(item) {
     if (!is.list(item)) return(0L)
-    merges <- extract_export_merges(item$cfg %||% list())
+    merges <- extract_composition_merges(item$cfg %||% list())
     as.integer(sum(vapply(merges, function(merge) {
       as.integer(length(merge$Components %||% character(0)))
     }, integer(1))))

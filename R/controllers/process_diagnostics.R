@@ -21,9 +21,9 @@ register_process_diagnostics <- function(ctx) {
       max_pct     <- if (length(finite_pcts) > 0 && max(finite_pcts) > 0)
         max(finite_pcts) else 1
 
-      df_display <- df %>%
-        mutate(Split = strip_common_prefix(VariableSplit)) %>%
-        select(Split, everything(), -VariableSplit)
+      # VariableSplit is the same full key used by the SAP file, starting with
+      # VariableName. The separate VariableName column exists only in the file.
+      df_display <- df %>% select(VariableSplit, everything())
       df_display <- metric_display_columns(df_display, metric)
       total_col_display <- attr(df_display, "total_col") %||% total_col
       pct_col_display <- attr(df_display, "pct_col") %||% pct_col
@@ -126,9 +126,7 @@ register_process_diagnostics <- function(ctx) {
         }
         return(info_table(msg, if (identical(status, "Missing")) "info" else "warning"))
       }
-      df_display <- for_indices_df %>%
-        mutate(Split = strip_common_prefix(VariableSplit)) %>%
-        select(Split, everything(), -VariableSplit)
+      df_display <- for_indices_df %>% select(VariableSplit, everything())
       df_display <- metric_display_columns(df_display, metric)
       total_col_display <- attr(df_display, "total_col") %||% metric_total_col(metric)
       pct_col_display <- attr(df_display, "pct_col") %||% metric_pct_col(metric)

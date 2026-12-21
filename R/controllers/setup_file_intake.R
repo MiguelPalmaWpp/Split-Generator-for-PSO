@@ -346,18 +346,16 @@ register_setup_file_intake <- function(ctx) {
       cfg <- snapshot$config %||% list()
       updateTextInput(session, "app_mode", value = "build")
       bslib::nav_select("setup_workflow_tab", "build", session = session)
-      updateTextInput(session, "update_label", value = cfg$update_label %||% "")
+      if (nzchar(cfg$update_label %||% "")) {
+        set_update_label(cfg$update_label, cfg$period_preset)
+      }
       updateSelectizeInput(session, "weight_variable_name",
                            selected = cfg$weight_variable_name %||% "")
       if ((cfg$period_preset %||% "all") %in% c("last52", "last13", "all", "custom")) {
-        updateRadioButtons(session, "period_preset", selected = cfg$period_preset)
-        if (identical(cfg$period_preset, "custom")) {
-          if (!is.null(cfg$start_report_date)) {
-            updateDateInput(session, "start_report_date", value = cfg$start_report_date)
-          }
-          if (!is.null(cfg$end_report_date)) {
-            updateDateInput(session, "end_report_date", value = cfg$end_report_date)
-          }
+        if (!identical(cfg$period_preset, "custom") ||
+            !is.null(report_period_dates("custom", NULL, cfg$start_report_date,
+                                         cfg$end_report_date))) {
+          set_report_period(cfg$period_preset, cfg$start_report_date, cfg$end_report_date)
         }
       }
       source_qa_result(NULL)

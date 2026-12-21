@@ -5,6 +5,7 @@
 # Translate new RecordType rows into the legacy shape used by import parsing.
 normalize_splits_metadata_rows <- function(df) {
   if (!"RecordType" %in% names(df) || "Type" %in% names(df)) return(df)
+  df <- rename_legacy_sap_column(df)
   record_type <- trimws(as.character(df$RecordType))
   expected <- c("Channel", "Break", "Rename", "SAP")
   if (any(!record_type %in% expected))
@@ -13,7 +14,7 @@ normalize_splits_metadata_rows <- function(df) {
     Channel = c("SplitOrder"),
     Break = c("BreakDimension", "BreakSeparator", "BreakPartCount"),
     Rename = c("RenameSource", "RenameAlias"),
-    SAP = c("VariableSplit", "MergeName", "MergeOrder", "ModelMetric")
+    SAP = c("VariableSplit", "SAP", "MergeOrder", "ModelMetric")
   )
   for (kind in unique(record_type)) {
     missing <- setdiff(required[[kind]], names(df))
@@ -51,14 +52,14 @@ normalize_splits_metadata_rows <- function(df) {
   }
   sap_idx <- which(record_type == "SAP")
   if (length(sap_idx)) {
-    key <- paste(df$Channel[sap_idx], df$MergeName[sap_idx],
+    key <- paste(df$Channel[sap_idx], df$SAP[sap_idx],
                  df$ModelMetric[sap_idx], sep = "\r")
     groups <- split(sap_idx, factor(key, levels = unique(key)))
     for (indices in groups) {
       order_value <- suppressWarnings(as.integer(df$MergeOrder[indices]))
       indices <- indices[order(is.na(order_value), order_value, seq_along(indices))]
       first <- indices[[1]]
-      df$Name[first] <- df$MergeName[first]
+      df$Name[first] <- df$SAP[first]
       df$Splits[first] <- paste(df$VariableSplit[indices], collapse = " ||| ")
       if (length(indices) > 1L) df$Type[indices[-1L]] <- "SAP component"
     }
@@ -66,6 +67,20 @@ normalize_splits_metadata_rows <- function(df) {
   }
   df
 }
+# Columns of the current format, in order. BreakPart1..n depend on the widest break.
+splits_metadata_columns <- function(max_parts = 0L) {
+  c(
+    "ConfigVersion", "Channel", "RecordType", "ModelVariable", "SplitOrder",
+    "ActivityKeyword", "SpendKeyword", "ModelMetric", "VarNameInclude",
+    "MinPeriod", "MaxPeriod", "UpdateLabel", "ReportPeriod", "ReportStart", "ReportEnd",
+    "TimeBreakLabel", "GeoLabel", "HaloLabel",
+    "BreakDefaultSeparator", "BreakDimension", "BreakSeparator", "BreakPartCount",
+    if (max_parts > 0L) paste0("BreakPart", seq_len(max_parts)),
+    "BreakMissingPartValue", "RenameSource", "RenameAlias",
+    "VariableSplit", "SAP", "MergeOrder"
+  )
+}
+
 # Write one channel row plus optional transformation and SAP rows without
 # changing the public CSV contract used by previous model packages.
 export_channels_csv <- function(channels, global_config = NULL) {
@@ -74,15 +89,7 @@ export_channels_csv <- function(channels, global_config = NULL) {
                    recursive = FALSE)
   max_parts <- if (length(breaks)) max(vapply(breaks, function(b)
     length(b$names %||% character(0)), integer(1))) else 0L
-  part_cols <- if (max_parts) paste0("BreakPart", seq_len(max_parts)) else character(0)
-  columns <- c(
-    "ConfigVersion", "Channel", "RecordType", "ModelVariable", "SplitOrder",
-    "ActivityKeyword", "SpendKeyword", "ModelMetric", "VarNameInclude",
-    "MinPeriod", "MaxPeriod", "UpdateLabel", "TimeBreakLabel", "GeoLabel", "HaloLabel",
-    "BreakDefaultSeparator", "BreakDimension", "BreakSeparator", "BreakPartCount",
-    part_cols, "BreakMissingPartValue", "RenameSource", "RenameAlias",
-    "VariableSplit", "MergeName", "MergeOrder"
-  )
+  columns <- splits_metadata_columns(max_parts)
   rows <- list()
   add_row <- function(values) {
     row <- stats::setNames(as.list(rep("", length(columns))), columns)
@@ -97,13 +104,16 @@ export_channels_csv <- function(channels, global_config = NULL) {
     add_row(list(
       ConfigVersion = "4", Channel = nm, RecordType = "Channel",
       ModelVariable = cfg$model_variable %||% "",
-      SplitOrder = paste(cfg$split_columns %||% character(0), collapse = "|"),
+      SplitOrder = paste(ensure_variable_name(cfg$split_columns), collapse = "|"),
       ActivityKeyword = cfg$activity_keyword %||% "",
       SpendKeyword = cfg$spend_keyword %||% "",
       ModelMetric = normalize_model_metric(cfg$model_metric %||% "activity"),
       VarNameInclude = paste(cfg$varname_include %||% character(0), collapse = " ||| "),
       MinPeriod = date_value(cfg$min_period), MaxPeriod = date_value(cfg$max_period),
       UpdateLabel = global_config$update_label %||% "",
+      ReportPeriod = global_config$period_preset %||% "",
+      ReportStart = date_value(global_config$start_report_date),
+      ReportEnd = date_value(global_config$end_report_date),
       TimeBreakLabel = cfg$time_break_label %||% "",
       GeoLabel = normalize_geo_label(cfg$geo_label %||% ""),
       HaloLabel = if (identical(tolower(trimws(as.character(cfg$halo_label %||% ""))), "halo")) "Halo" else "",
@@ -131,7 +141,7 @@ export_channels_csv <- function(channels, global_config = NULL) {
       for (i in seq_along(components)) {
         add_row(list(ConfigVersion = "4", Channel = nm, RecordType = "SAP",
                      ModelMetric = m$metric %||% "", VariableSplit = components[[i]],
-                     MergeName = m$new_name %||% "", MergeOrder = as.character(i)))
+                     SAP = m$new_name %||% "", MergeOrder = as.character(i)))
       }
     }
   }
@@ -216,6 +226,7 @@ export_splits_metadata_csv <- function(channels, global_config = NULL) {
           check.names = FALSE,
           na.strings = "NA",
           fill = TRUE,
+          strip.white = FALSE,
           quote = "\"",
           encoding = "UTF-8"
         ),
@@ -238,37 +249,8 @@ export_splits_metadata_csv <- function(channels, global_config = NULL) {
       parsed_config$df %||% NULL
     }
 
-    parse_merge_splits_config <- function(merged_raw) {
-      merged_raw <- trimws(as.character(merged_raw %||% ""))
-      if (!nzchar(merged_raw)) return(character(0))
-
-      if (grepl("\\s\\|\\|\\|\\s", merged_raw, perl = TRUE)) {
-        parts <- strsplit(merged_raw, "\\s\\|\\|\\|\\s", perl = TRUE)[[1]]
-        return(Filter(nzchar, trimws(parts)))
-      }
-
-      tokens <- trimws(strsplit(merged_raw, "\\|", fixed = FALSE)[[1]])
-      tokens <- tokens[nzchar(tokens)]
-      if (!length(tokens)) return(character(0))
-
-      time_break_token <- function(x) {
-        grepl("^[[:alpha:]]+TimeBreak$", x, ignore.case = TRUE)
-      }
-      geo_label_token <- function(x) {
-        grepl("^GeoLabel\\d+$", x, ignore.case = TRUE)
-      }
-      halo_label_token <- function(x) identical(tolower(x), "halo")
-
-      out <- character(0)
-      for (tok in tokens) {
-        if ((time_break_token(tok) || geo_label_token(tok) || halo_label_token(tok)) && length(out) > 0) {
-          out[length(out)] <- paste0(out[length(out)], "|", tok)
-        } else {
-          out <- c(out, tok)
-        }
-      }
-      out
-    }
+    # Same rules as the metadata upgrade.
+    parse_merge_splits_config <- function(merged_raw) split_metadata_components(merged_raw)
 
     parse_config_varnames <- function(raw) {
       raw <- trimws(as.character(raw %||% ""))

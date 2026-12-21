@@ -70,8 +70,8 @@ stopifnot(
   nrow(out) == 2L
 )
 
-# Keep a pre-merge component under its original name and also export the final
-# aggregate under the collision-safe name referenced by Side Model Mapping.
+# An aggregate that keeps a component's name replaces it, without a suffix, so
+# the column matches Side Model Mapping and Seed For Indices.
 collision_cfg <- list(
   model_variable = "Model_Total",
   saved_merges = list(list(
@@ -103,10 +103,11 @@ collision_out <- build_analytical_extended_data(
   export_data = collision_export
 )
 stopifnot(
-  identical(collision_out$Split_A, 2),
-  identical(collision_out$Split_A_Social, 5),
-  identical(collision_out$Pair_A, 20),
-  identical(collision_out$Pair_A_Social, 50)
+  identical(collision_out$Split_A, 5),
+  identical(collision_out$Split_B, 3),
+  identical(collision_out$Pair_A, 50),
+  identical(collision_out$Pair_B, 30),
+  !any(grepl("_Social$", names(collision_out)))
 )
 
 cat("EXPORT_ANALYTICAL_SERVICE_OK\n")

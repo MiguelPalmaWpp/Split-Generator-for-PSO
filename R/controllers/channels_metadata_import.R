@@ -35,25 +35,11 @@ register_channels_metadata_import <- function(ctx) {
         n_inactive <- 0L
         an         <- data()$analytical
         affected_channels <- character(0)
-        update_label_mismatch <- character(0)
-        if ("UpdateLabel" %in% names(config_rows)) {
-          imported_labels <- unique(trimws(as.character(config_rows$UpdateLabel %||% "")))
-          imported_labels <- imported_labels[!is.na(imported_labels) & nzchar(imported_labels)]
-          current_label <- trimws(as.character((config()$update_label %||% "")[[1]]))
-          update_label_mismatch <- setdiff(imported_labels, current_label)
-        } else if (nrow(merge_rows) > 0) {
-          txt <- paste(c(merge_rows$Name %||% "", merge_rows$Splits %||% ""), collapse = " ")
-          matches <- gregexpr("_Before\\s+[^_|]+",
-                              txt, ignore.case = TRUE, perl = TRUE)[[1]]
-          if (!identical(matches[1], -1L)) {
-            inferred_labels <- regmatches(txt, list(matches))[[1]]
-            inferred_labels <- sub("^_Before\\s+", "", inferred_labels, ignore.case = TRUE)
-            inferred_labels <- unique(inferred_labels[nzchar(inferred_labels)])
-            current_label <- trimws(as.character((config()$update_label %||% "")[[1]]))
-            update_label_mismatch <- setdiff(inferred_labels, current_label)
-          }
-        }
-        
+        current_label <- trimws(as.character((config()$update_label %||% "")[[1]]))
+        update_label_mismatch <- setdiff(
+          metadata_update_labels(config_rows, merge_rows), current_label
+        )
+
         recover_dates <- function(nm, row_idx) {
           saved_min <- as.Date(NA); saved_max <- as.Date(NA)
           period_token <- stringr::str_match(
@@ -163,7 +149,7 @@ register_channels_metadata_import <- function(ctx) {
             next
           }
           splits <- Filter(nzchar, trimws(strsplit(config_rows$SplitOrder[i], "\\|")[[1]]))
-          if (!length(splits)) splits <- c("VariableName")
+          splits <- ensure_variable_name(splits)
           
           if (nm %in% names(rv$channels)) {
             rv$channels[[nm]] <- build_channel_from_config_row(nm, i, splits)
@@ -245,6 +231,7 @@ register_channels_metadata_import <- function(ctx) {
         }
 
         n_renames <- 0L
+        n_locked_renames <- 0L
         if (nrow(rename_rows) > 0) {
           for (i in seq_len(nrow(rename_rows))) {
             nm <- rename_rows$Channel[i]
@@ -263,6 +250,13 @@ register_channels_metadata_import <- function(ctx) {
             if (!nm %in% names(rv$channels) || !nzchar(source) ||
                 !nzchar(alias) || identical(source, alias)) {
               n_skipped <- n_skipped + 1L
+              next
+            }
+            if (identical(source, "VariableName")) {
+              rv$channels[[nm]]$split_columns <- ensure_variable_name(
+                setdiff(rv$channels[[nm]]$split_columns, alias)
+              )
+              n_locked_renames <- n_locked_renames + 1L
               next
             }
             existing <- rv$channels[[nm]]$dimension_aliases %||% list()
@@ -357,6 +351,10 @@ register_channels_metadata_import <- function(ctx) {
               saved_at = format(Sys.time(), "%Y-%m-%d %H:%M"))))
             if (!is_stale) n_merges <- n_merges + 1L
           }
+          for (nm in intersect(unique(merge_rows$Channel), names(rv$channels))) {
+            rv$channels[[nm]]$saved_merges <-
+              consolidate_saved_merges(rv$channels[[nm]]$saved_merges %||% list())
+          }
         }
         
         if (is.null(rv$selected) && length(rv$channels) > 0)
@@ -370,6 +368,8 @@ register_channels_metadata_import <- function(ctx) {
           if (n_built    > 0) paste0(n_built,    " rebuilt from MFF"),
           if (n_breaks   > 0) paste0(n_breaks,   " break(s) loaded"),
           if (n_renames  > 0) paste0(n_renames,  " rename(s) loaded"),
+          if (n_locked_renames > 0)
+            paste0(n_locked_renames, " VariableName rename(s) ignored"),
           if (n_merges   > 0) paste0(n_merges,   " merge(s) loaded"),
           if (n_stale    > 0) paste0(n_stale,    " stale merge reference(s) held for review"),
           if (n_inactive > 0) paste0(n_inactive, " inactive VOF channel(s) ignored"),
@@ -411,21 +411,8 @@ register_channels_metadata_import <- function(ctx) {
         break_rows  <- df[trimws(df$Type) == "Break",  , drop = FALSE]
         rename_rows <- df[trimws(df$Type) == "Rename", , drop = FALSE]
         current_label <- trimws(as.character((config()$update_label %||% "")[[1]]))
-        update_label_mismatch <- character(0)
-        if ("UpdateLabel" %in% names(config_rows)) {
-          imported_labels <- unique(trimws(as.character(config_rows$UpdateLabel %||% "")))
-          imported_labels <- imported_labels[!is.na(imported_labels) & nzchar(imported_labels)]
-          update_label_mismatch <- setdiff(imported_labels, current_label)
-        } else if (nrow(merge_rows) > 0) {
-          txt <- paste(c(merge_rows$Name %||% "", merge_rows$Splits %||% ""), collapse = " ")
-          matches <- gregexpr("_Before\\s+[^_|]+", txt, ignore.case = TRUE, perl = TRUE)[[1]]
-          if (!identical(matches[1], -1L)) {
-            inferred_labels <- regmatches(txt, list(matches))[[1]]
-            inferred_labels <- sub("^_Before\\s+", "", inferred_labels, ignore.case = TRUE)
-            inferred_labels <- unique(inferred_labels[nzchar(inferred_labels)])
-            update_label_mismatch <- setdiff(inferred_labels, current_label)
-          }
-        }
+        update_labels <- metadata_update_labels(config_rows, merge_rows)
+      report_period <- metadata_report_period(config_rows, update_labels)
       ch_names <- config_rows$Channel
       ch_names <- ch_names[!is.na(ch_names) & nzchar(trimws(ch_names))]
       inactive_names <- inactive_vof_channel_names(ch_names)
@@ -444,7 +431,9 @@ register_channels_metadata_import <- function(ctx) {
           length(inactive_names),
         inactive = length(inactive_names),
         total    = length(ch_names),
-        update_label_mismatch = update_label_mismatch
+        update_labels = update_labels,
+        report_period = report_period,
+        update_label_mismatch = setdiff(update_labels, current_label)
       )
     }
   }, envir = ctx$scope)

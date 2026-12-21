@@ -193,14 +193,28 @@ register_setup_media_index_ui <- function(ctx) {
     
     output$update_label_ui <- renderUI({
       mode   <- input$app_mode %||% "build"
-      preset <- input$period_preset %||% "last52"
+      preset <- current_preset()
       if (mode == "update") {
         return(NULL)
       } else {
         if (preset == "all") return(NULL)
-        val <- switch(preset, last52 = "Last52w", last13 = "Last13w",
-                      custom = isolate(input$update_label %||% "Last52w"))
+        val <- label_by_preset[[preset]] %||%
+          switch(preset, last52 = "Last52w", last13 = "Last13w",
+                 custom = isolate(label_in_use()))
         textInput(ns("update_label"), "Update Label", value = val)
+      }
+    })
+
+    output$update_label_hint <- renderUI({
+      state <- update_label_state()
+      if (!isTRUE(state$active)) return(NULL)
+      problem <- update_label_problem(state$typed)
+      if (nzchar(problem)) {
+        div(class = "alert alert-danger alert-sm p-2 mb-2", problem)
+      } else if (isTRUE(state$pending)) {
+        div(class = "alert alert-warning alert-sm p-2 mb-2",
+            paste0("The project still uses ", state$current, ". You will be asked to ",
+                   "confirm the change to ", state$typed, " when you leave this tab."))
       }
     })
   }, envir = ctx$scope)

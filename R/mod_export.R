@@ -24,6 +24,7 @@ mod_export_server <- function(id, results, data, config, channels,
       seed_indices = "Seed For Indices.csv",
       split_composition = "Split Composition.csv",
       channel_config = "Splits Metadata.csv",
+      message_log = "Message Log.csv",
       session_snapshot = SAGA_SESSION_SNAPSHOT_FILE,
       package_manifest = SAGA_SESSION_MANIFEST_FILE,
       inputs_bundle = SAGA_INPUTS_BUNDLE_FILE,
@@ -416,7 +417,7 @@ mod_export_server <- function(id, results, data, config, channels,
         channels_snap <- snap$channels
         gcfg_snap     <- snap$config
         has_active_merges <- any(vapply(channels_snap, function(cfg) {
-          length(extract_export_merges(cfg %||% list())) > 0L
+          length(extract_composition_merges(cfg %||% list())) > 0L
         }, logical(1)))
         heavy_snap    <- NULL
         get_heavy_snap <- function() {
@@ -520,7 +521,8 @@ mod_export_server <- function(id, results, data, config, channels,
               set_export_item(4, "Created", paste0(format(nrow(df), big.mark = ","), " rows"))
             } else {
               set_export_item(4, "Skipped", if (has_active_merges)
-                "No composition data available for active merges" else "No SAP merges")
+                "No composition data available for active merges" else
+                  "No SAP with a new split name")
             }
           }, error = \(e) {
             detail <- pso_public_error(e, "export.split_composition", "Split Composition could not be created")
@@ -597,6 +599,16 @@ mod_export_server <- function(id, results, data, config, channels,
             export_warnings <<- c(export_warnings, detail)
           })
 
+          tryCatch({
+            f <- file.path(tmp_dir, export_file_names$message_log)
+            readr::write_csv(app_message_log(session), f, na = "")
+            written <- c(written, f)
+          }, error = \(e) {
+            export_warnings <<- c(export_warnings, pso_public_error(
+              e, "export.message_log", "Message Log could not be created"
+            ))
+          })
+
           set_export_item(7, "Processing")
           operation_status$update("Creating ZIP", 0.94,
                                   paste0(length(written), " file(s) ready"), export_items)
@@ -660,6 +672,15 @@ mod_export_server <- function(id, results, data, config, channels,
             warnings = export_warnings, items = export_items, auto_close_ms = 3000L
           )
         }
+      }
+    )
+
+    list(
+      relabel_flags = function(old, new) {
+        flags <- isolate(scwa_flags())
+        names(flags) <- relabel_split_names(names(flags), old, new)
+        scwa_flags(flags)
+        invisible(TRUE)
       }
     )
   })

@@ -28,6 +28,14 @@ new_operation_status <- function(session) {
     invisible(payload)
   }
 
+  # Results shown in this window also go to the message history and log.
+  record <- function(text, type) {
+    if (!exists("record_app_message", mode = "function")) return(invisible(NULL))
+    origin <- if (grepl("^export", or_default(state$id, ""))) "Export" else
+      if (grepl("process", or_default(state$id, ""))) "Process" else "Setup"
+    record_app_message(session, text, type, origin, toast = FALSE)
+  }
+
   elapsed <- function() {
     if (is.null(state$started_at)) return(0)
     round(as.numeric(difftime(Sys.time(), state$started_at, units = "secs")), 1)
@@ -82,6 +90,11 @@ new_operation_status <- function(session) {
         items = state$items, counts = state$counts, elapsed = elapsed(),
         autoCloseMs = if (has_review) 0L else as.integer(auto_close_ms)
       ))
+      record(
+        paste(c(or_default(summary, "Completed"), or_default(warnings, character(0))),
+              collapse = " | "),
+        if (has_review) "warning" else "message"
+      )
       state$busy <- FALSE
       state$id <- NULL
       state$current_progress <- NULL
@@ -101,6 +114,7 @@ new_operation_status <- function(session) {
         technicalDetail = detail,
         items = state$items, counts = state$counts, elapsed = elapsed(), autoCloseMs = 0L
       ))
+      record(or_default(message, "Operation failed"), "error")
       state$busy <- FALSE
       state$id <- NULL
       state$current_progress <- NULL

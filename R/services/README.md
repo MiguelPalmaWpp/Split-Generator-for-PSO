@@ -71,7 +71,7 @@ adding a file here does not load it automatically.
 ## Pending: SAP Names Shared Across Channels
 
 This issue is documented and remains open. If two channels use the same SAP
-`MergeName`, Analytical Extended adds a channel suffix to the second column,
+`SAP`, Analytical Extended adds a channel suffix to the second column,
 but Side Model Mapping still uses the original name.
 
 | Channel | SAP name | Value | Analytical Extended column | Current mapping reference |
